@@ -12,7 +12,7 @@ use super::Pointer;
 
 /// How far above the fingertip a carried piece is drawn, in dp (about 1/160 inch): well
 /// clear of the finger, so the piece floats where you can see it and where it will land.
-pub const LIFT_DP: f32 = 128.0;
+pub const LIFT_DP: f32 = 136.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {

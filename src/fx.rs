@@ -61,6 +61,8 @@ pub struct Popup {
     pub age: f32,
     /// A combo callout, drawn larger.
     pub big: bool,
+    /// How hot the combo is, 0 to 1: a hotter popup is drawn bigger and warmer.
+    pub heat: f32,
 }
 
 impl Popup {
@@ -73,10 +75,31 @@ impl Popup {
         }
     }
 
+    /// How much bigger than its size it is drawn: hot popups burst in and settle. Always
+    /// 1 with reduced motion.
+    pub fn pop(&self, reduced: bool) -> f32 {
+        if reduced || self.heat == 0.0 {
+            1.0
+        } else {
+            let t = (self.age / POP_TIME).min(1.0);
+            1.0 + 0.35 * self.heat * (1.0 - ease_out(t))
+        }
+    }
+
     /// Its opacity: fully there, then fading over the last third.
     pub fn opacity(&self) -> f32 {
         ((1.0 - self.age / POPUP_TIME) * 3.0).clamp(0.0, 1.0)
     }
+}
+
+/// How long a hot popup takes to settle from its burst.
+const POP_TIME: f32 = 0.25;
+/// The streak at which popups are as hot as they get.
+const HOT_STREAK: u32 = 8;
+
+/// How hot a streak is, 0 for the first clear up to 1 at [`HOT_STREAK`].
+pub fn heat(streak: u32) -> f32 {
+    (streak.saturating_sub(1) as f32 / (HOT_STREAK - 1) as f32).min(1.0)
 }
 
 /// 0..1 → 0..1, fast then slow.
@@ -136,11 +159,13 @@ impl Fx {
                     self.lift(lines, &glazes);
                 }
                 let at = centre(lines);
+                let heat = heat(streak);
                 self.popups.push(Popup {
                     text: format!("+{bonus}"),
                     at,
                     age: 0.0,
                     big: false,
+                    heat,
                 });
                 if streak > 1 {
                     self.popups.push(Popup {
@@ -148,6 +173,7 @@ impl Fx {
                         at: at + vec2(0.0, 1.0),
                         age: 0.0,
                         big: true,
+                        heat,
                     });
                 }
                 // A clean bed outranks a crossing: say one, above the points.
@@ -164,6 +190,7 @@ impl Fx {
                         at: at - vec2(0.0, 1.0),
                         age: 0.0,
                         big,
+                        heat: 0.0,
                     });
                 }
             }
@@ -327,7 +354,24 @@ mod tests {
         fx.handle(&clear(1, 0, 1));
         assert_eq!(fx.popups.len(), 1);
         fx.handle(&clear(1, 0, 3));
-        assert!(fx.popups.iter().any(|p| p.big && p.text == "Combo ×3"));
+        assert!(fx.popups.iter().any(|p| p.big && p.text == "Combo ×6"));
+    }
+
+    #[test]
+    fn a_longer_streak_makes_hotter_popups_that_burst_in() {
+        assert_eq!(heat(1), 0.0);
+        assert!(heat(2) > 0.0 && heat(2) < heat(5));
+        assert_eq!((heat(HOT_STREAK), heat(40)), (1.0, 1.0));
+        let mut fx = Fx::new(false);
+        fx.handle(&clear(1, 0, HOT_STREAK));
+        let combo = fx.popups.iter().find(|p| p.big).unwrap();
+        assert!(combo.pop(false) > 1.3);
+        assert_eq!(combo.pop(true), 1.0);
+        let settled = Popup {
+            age: POP_TIME,
+            ..combo.clone()
+        };
+        assert_eq!(settled.pop(false), 1.0);
     }
 
     #[test]

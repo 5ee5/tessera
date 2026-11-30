@@ -201,10 +201,12 @@ impl Renderer {
             Some((s, x, y, game.board.would_clear(s, x, y)?))
         });
         let clearing = landing.map_or(Lines::default(), |(.., lines)| lines);
-        self.draw_bed(game, fx, l, clearing);
+        let tint = landing.map(|(s, ..)| glaze(s.glaze));
+        self.draw_bed(game, fx, l, clearing, tint);
         self.draw_lifting(fx, l);
-        if let Some((s, x, y, _)) = landing {
-            self.draw_ghost(s, l.cell_pos(x as f32, y as f32), l.cell);
+        if let Some((s, x, y, lines)) = landing {
+            let at = l.cell_pos(x as f32, y as f32);
+            self.draw_ghost(s, at, l.cell, lines.count() > 0);
         }
         self.draw_tray(game, fx, l, held.map(|h| h.slot));
         self.draw_popups(fx, l);
@@ -256,7 +258,9 @@ impl Renderer {
         draw_rectangle(b.x - pad, b.y - pad, b.w + 2.0 * pad, b.h + 2.0 * pad, BED);
     }
 
-    fn draw_bed(&self, game: &Game, fx: &Fx, l: &Layout, clearing: Lines) {
+    /// The bed's tiles and sockets. The tiles in lines the carried piece would complete
+    /// take on its glaze (`tint`), so the whole payoff shows before it's let go.
+    fn draw_bed(&self, game: &Game, fx: &Fx, l: &Layout, clearing: Lines, tint: Option<Color>) {
         let lit = clearing.mask();
         for y in 0..SIZE {
             for x in 0..SIZE {
@@ -264,10 +268,10 @@ impl Renderer {
                 let on = lit >> (y * SIZE + x) & 1 == 1;
                 match game.board.glaze(x, y) {
                     Some(g) => {
-                        let c = if on {
-                            mix(glaze(g), CHALK, 0.35)
-                        } else {
-                            glaze(g)
+                        let c = match (on, tint) {
+                            (true, Some(t)) => mix(t, CHALK, 0.2),
+                            (true, None) => mix(glaze(g), CHALK, 0.35),
+                            _ => glaze(g),
                         };
                         let k = fx.settle_scale(x, y);
                         let grow = l.cell * (k - 1.0) / 2.0;
@@ -310,11 +314,17 @@ impl Renderer {
     }
 
     /// Where the carried piece would land: chalk outlines in the sockets.
-    fn draw_ghost(&self, s: &Shape, origin: Vec2, cell: f32) {
+    /// When it would clear lines, the outlined cells are filled with its glaze too, to
+    /// match the lines lit in that glaze.
+    fn draw_ghost(&self, s: &Shape, origin: Vec2, cell: f32, clears: bool) {
         let g = cell * 0.1;
         let w = (cell * 0.045).max(1.5);
         for (dx, dy) in s.offsets() {
             let p = origin + vec2(dx as f32, dy as f32) * cell;
+            if clears {
+                let c = mix(glaze(s.glaze), CHALK, 0.2);
+                tessera(p, cell, c, (dx as i32 + 50, dy as i32 + 50), 0.85);
+            }
             draw_rectangle(
                 p.x + g,
                 p.y + g,
@@ -428,8 +438,27 @@ impl Renderer {
     fn draw_popups(&self, fx: &Fx, l: &Layout) {
         let ty = Type::of(l);
         for p in &fx.popups {
-            let at = l.cell_pos(p.at.x, p.at.y - p.rise(fx.reduced));
-            let size = if p.big { ty.t36 } else { ty.t24 };
+            let mut at = l.cell_pos(p.at.x, p.at.y - p.rise(fx.reduced));
+            let base = if p.big { ty.t36 } else { ty.t24 };
+            // Hotter combos are bigger and warmer: chalk, then ochre, then terracotta.
+            let mut size = base * (1.0 + 0.6 * p.heat) * p.pop(fx.reduced);
+            // Kept on the bed: shrunk if wider than it, and moved in from its edges.
+            let room = l.board.w - l.cell * 0.3;
+            let mut w = self.measure(&p.text, size, Weight::Bold).width;
+            if w > room {
+                size *= room / w;
+                w = room;
+            }
+            let (lo, hi) = (
+                l.board.x + (l.board.w - room) / 2.0,
+                l.board.right() - (l.board.w - room) / 2.0,
+            );
+            at.x = at.x.clamp(lo + w / 2.0, hi - w / 2.0);
+            let warm = if p.heat < 0.5 {
+                mix(CHALK, GLAZES[3], p.heat * 2.0)
+            } else {
+                mix(GLAZES[3], GLAZES[0], (p.heat - 0.5) * 2.0)
+            };
             let a = p.opacity();
             for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
                 let o = size * 0.05;
@@ -442,7 +471,7 @@ impl Renderer {
                     alpha(BED, 0.8 * a),
                 );
             }
-            self.text_centered(&p.text, at.x, at.y, size, Weight::Bold, alpha(CHALK, a));
+            self.text_centered(&p.text, at.x, at.y, size, Weight::Bold, alpha(warm, a));
         }
     }
 
@@ -613,19 +642,20 @@ impl Renderer {
         self.text_centered(
             "Paused",
             cx,
-            l.pause_heading_y(view.button_h),
+            l.pause_heading_y(view.button_h, view.touch),
             ty.t36,
             Weight::Bold,
             CHALK,
         );
         let on_off = |name: &str, on: bool| format!("{name} {}", if on { "on" } else { "off" });
-        for (b, r) in l.pause_buttons(view.button_h) {
+        for (b, r) in l.pause_buttons(view.button_h, view.touch) {
             let (label, primary) = match b {
                 Button::Resume => ("Carry on".to_owned(), true),
                 Button::Restart => ("New panel".to_owned(), false),
                 Button::Sound => (on_off("Sound", !view.muted), false),
                 Button::Music => (on_off("Music", view.music), false),
                 Button::Motion => (on_off("Motion", !view.reduced), false),
+                Button::Vibrate => (on_off("Vibrate", view.vibrate), false),
             };
             self.button(r, &label, primary, 1.0, l);
         }
@@ -837,6 +867,7 @@ pub struct View {
     pub muted: bool,
     pub music: bool,
     pub reduced: bool,
+    pub vibrate: bool,
     /// Playing with a finger: no key hints, taps instead of clicks.
     pub touch: bool,
     /// The smallest a button may be, in pixels (48 dp on a phone).

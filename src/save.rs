@@ -21,6 +21,8 @@ pub struct Save {
     pub music: bool,
     /// No easing, flying tiles or shake.
     pub reduced_motion: bool,
+    /// Buzz on placing and clearing (touch screens).
+    pub vibrate: bool,
 }
 
 impl Save {
@@ -31,6 +33,7 @@ impl Save {
             muted: false,
             music: true,
             reduced_motion,
+            vibrate: true,
         }
     }
 
@@ -52,6 +55,7 @@ impl Save {
                 "muted" => s.muted = flag(value).unwrap_or(s.muted),
                 "music" => s.music = flag(value).unwrap_or(s.music),
                 "reduced_motion" => s.reduced_motion = flag(value).unwrap_or(s.reduced_motion),
+                "vibrate" => s.vibrate = flag(value).unwrap_or(s.vibrate),
                 _ => {}
             }
         }
@@ -61,11 +65,12 @@ impl Save {
     pub fn format(&self) -> String {
         let b = |v: bool| u8::from(v);
         format!(
-            "best={}\nmuted={}\nmusic={}\nreduced_motion={}\n",
+            "best={}\nmuted={}\nmusic={}\nreduced_motion={}\nvibrate={}\n",
             self.best,
             b(self.muted),
             b(self.music),
-            b(self.reduced_motion)
+            b(self.reduced_motion),
+            b(self.vibrate)
         )
     }
 
@@ -127,6 +132,7 @@ mod tests {
             muted: true,
             music: false,
             reduced_motion: true,
+            vibrate: false,
         };
         assert_eq!(Save::parse(&s.format(), Save::new(false)), s);
     }

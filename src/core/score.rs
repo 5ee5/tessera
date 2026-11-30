@@ -7,15 +7,14 @@
 //!   run both ways are harder to set up than lines that run one way.
 //! - A clean-bed bonus of 300 when a clear leaves the bed empty.
 //! - A combo: the streak counts clearing placements, and the bonuses above are multiplied
-//!   by it (×1 for the first, ×2 for the next, …), up to ×8. The streak forgives: it
-//!   survives two placements in a row that clear nothing and ends on the third.
+//!   by `n(n+1)/2` for a streak of `n`: ×1, ×3, ×6, ×10, ×15… with no cap, so a long
+//!   streak is a jackpot. The streak forgives: it survives two placements in a row that
+//!   clear nothing and ends on the third.
 
 pub const POINTS_PER_CELL: u32 = 1;
 pub const LINE_POINTS: u32 = 10;
 pub const CROSS_POINTS: u32 = 20;
 pub const CLEAN_POINTS: u32 = 300;
-/// The highest the combo multiplies.
-pub const MAX_MULTIPLIER: u32 = 8;
 /// Placements in a row that may clear nothing without ending the streak.
 pub const GRACE: u32 = 2;
 
@@ -24,9 +23,9 @@ pub fn line_bonus(lines: u32) -> u32 {
     LINE_POINTS * lines * (lines + 1) / 2
 }
 
-/// The combo multiplier for a streak.
+/// The combo multiplier for a streak: the `streak`th triangular number.
 pub fn multiplier(streak: u32) -> u32 {
-    streak.min(MAX_MULTIPLIER)
+    streak.saturating_mul(streak.saturating_add(1)) / 2
 }
 
 /// What one placement cleared.
@@ -106,7 +105,7 @@ pub fn award(cells: u32, clear: Clear, combo: Combo) -> Award {
         + if clear.clean { CLEAN_POINTS } else { 0 };
     Award {
         cells,
-        bonus: base * multiplier(streak),
+        bonus: base.saturating_mul(multiplier(streak)),
         combo: Combo { streak, misses: 0 },
     }
 }
@@ -155,10 +154,10 @@ mod tests {
         let second = award(2, rows(2), first.combo);
         assert_eq!(
             (second.combo.streak, second.bonus, second.total()),
-            (2, 60, 62)
+            (2, 90, 92)
         );
         let third = award(1, rows(1), second.combo);
-        assert_eq!((third.combo.streak, third.bonus), (3, 30));
+        assert_eq!((third.combo.streak, third.bonus), (3, 60));
     }
 
     #[test]
@@ -170,7 +169,7 @@ mod tests {
         }
         // A clear restores the grace and keeps counting.
         let back = award(1, rows(1), c);
-        assert_eq!((back.combo, back.bonus), (streak(4), 40));
+        assert_eq!((back.combo, back.bonus), (streak(4), 100));
         // Three misses in a row end it.
         for _ in 0..3 {
             c = award(2, Clear::default(), c).combo;
@@ -179,10 +178,15 @@ mod tests {
     }
 
     #[test]
-    fn the_multiplier_stops_at_eight() {
-        assert_eq!(award(1, rows(1), streak(7)).bonus, 80);
-        assert_eq!(award(1, rows(1), streak(20)).bonus, 80);
-        assert_eq!(award(1, rows(1), streak(20)).combo.streak, 21);
+    fn the_multiplier_climbs_without_a_cap() {
+        assert_eq!(
+            (1..=6).map(multiplier).collect::<Vec<_>>(),
+            [1, 3, 6, 10, 15, 21]
+        );
+        assert_eq!(award(1, rows(1), streak(19)).bonus, 2100);
+        // A streak that could never happen still doesn't overflow.
+        assert_eq!(multiplier(u32::MAX), u32::MAX / 2);
+        assert_eq!(award(1, rows(1), streak(1 << 20)).bonus, u32::MAX);
     }
 
     #[test]
@@ -200,6 +204,6 @@ mod tests {
             clean: true,
         };
         assert_eq!(award(5, clean, Combo::default()).bonus, 310);
-        assert_eq!(award(5, clean, streak(1)).bonus, 620);
+        assert_eq!(award(5, clean, streak(1)).bonus, 930);
     }
 }

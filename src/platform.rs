@@ -1,5 +1,5 @@
 //! What differs between desktop and Android: where saves go, whether the
-//! player has a touch screen, and whether motion starts reduced.
+//! player has a touch screen, whether motion starts reduced, and vibration.
 //!
 //! This is the only file that checks for Android. Everything else asks
 //! here, so the rest of the game builds the same way for both.
@@ -84,6 +84,23 @@ pub fn leave() -> bool {
     false
 }
 
+/// A short buzz. Desktop has nothing to buzz.
+#[cfg(not(target_os = "android"))]
+pub fn vibrate(_: crate::haptics::Buzz) {}
+
+#[cfg(target_os = "android")]
+pub fn vibrate(b: crate::haptics::Buzz) {
+    use crate::haptics::Buzz;
+    // `VibrationEffect`'s predefined effects (API 29+), and a one-shot length in ms for
+    // older phones.
+    let (effect, ms) = match b {
+        Buzz::Tick => (2, 12),   // EFFECT_TICK
+        Buzz::Click => (5, 30),  // EFFECT_HEAVY_CLICK
+        Buzz::Double => (1, 60), // EFFECT_DOUBLE_CLICK
+    };
+    android::vibrate(effect, ms);
+}
+
 /// Reduced motion before the player has chosen. On Android it follows
 /// the system's "Remove animations" setting; desktop starts with motion.
 #[cfg(not(target_os = "android"))]
@@ -96,8 +113,9 @@ pub fn reduced_motion_default() -> bool {
     android::animations_off()
 }
 
-/// Calls into the Java activity that miniquad starts. Each runs once at
-/// startup, on the game thread, which `attach_jni_env` attaches to the VM.
+/// Calls into the Java activity that miniquad starts, on the game thread, which
+/// `attach_jni_env` attaches to the VM. Most run once at startup; `vibrate` runs
+/// during play, so it frees its local references as it goes.
 #[cfg(target_os = "android")]
 mod android {
     use std::path::PathBuf;
@@ -182,6 +200,66 @@ mod android {
             // A jboolean passes through JNI's C varargs as an int.
             (**env).CallBooleanMethod.unwrap()(env, ACTIVITY, method, 1i32);
             threw(env);
+        }
+    }
+
+    /// `getSystemService("vibrator").vibrate(effect)`, with `effect` the predefined
+    /// `VibrationEffect` `id`, or a one-shot of `ms` where those don't exist (before API
+    /// 29). Needs the VIBRATE permission, which the manifest asks for.
+    pub fn vibrate(id: i32, ms: i64) {
+        // SAFETY: as in `files_dir`. The local frame frees every reference made here,
+        // since this thread never returns to Java to free them.
+        unsafe {
+            let env = attach_jni_env();
+            if (**env).PushLocalFrame.unwrap()(env, 16) != 0 {
+                threw(env);
+                return;
+            }
+            let name = (**env).NewStringUTF.unwrap()(env, c"vibrator".as_ptr());
+            let vibrator = call_object_method!(
+                env,
+                ACTIVITY,
+                "getSystemService",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                name
+            );
+            let class = (**env).FindClass.unwrap()(env, c"android/os/VibrationEffect".as_ptr());
+            if !threw(env) && !vibrator.is_null() && !class.is_null() {
+                let static_method = |name: &std::ffi::CStr, sig: &std::ffi::CStr| {
+                    let m =
+                        (**env).GetStaticMethodID.unwrap()(env, class, name.as_ptr(), sig.as_ptr());
+                    if threw(env) {
+                        std::ptr::null_mut()
+                    } else {
+                        m
+                    }
+                };
+                let predefined =
+                    static_method(c"createPredefined", c"(I)Landroid/os/VibrationEffect;");
+                let effect = if !predefined.is_null() {
+                    (**env).CallStaticObjectMethod.unwrap()(env, class, predefined, id)
+                } else {
+                    let one_shot =
+                        static_method(c"createOneShot", c"(JI)Landroid/os/VibrationEffect;");
+                    if one_shot.is_null() {
+                        std::ptr::null_mut()
+                    } else {
+                        // DEFAULT_AMPLITUDE
+                        (**env).CallStaticObjectMethod.unwrap()(env, class, one_shot, ms, -1i32)
+                    }
+                };
+                if !threw(env) && !effect.is_null() {
+                    macroquad::miniquad::call_void_method!(
+                        env,
+                        vibrator,
+                        "vibrate",
+                        "(Landroid/os/VibrationEffect;)V",
+                        effect
+                    );
+                    threw(env);
+                }
+            }
+            (**env).PopLocalFrame.unwrap()(env, std::ptr::null_mut());
         }
     }
 
