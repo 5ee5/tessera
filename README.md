@@ -157,8 +157,9 @@ The on-screen pause button works with the mouse too.
 ### Touch
 
 Drag a piece from the tray with one finger. While you carry it, it's drawn a little above
-your fingertip, so you can see where it's going. It lands where it's drawn, not under your
-finger. Other fingers are ignored until the first one lifts.
+your fingertip, so you can see where it's going, and it moves a quarter further than your
+finger, so a short drag reaches the far side of the board. It lands where it's drawn, not
+under your finger. Other fingers are ignored until the first one lifts.
 
 | Gesture | Action |
 | --- | --- |
