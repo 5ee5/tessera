@@ -22,10 +22,12 @@ pub enum Pointer {
     Up(Vec2),
 }
 
-/// What happened to a dragged piece when it was let go.
+/// What happened to the piece in hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Drop {
-    /// It went down on the board.
+pub enum Hand {
+    /// It was picked up from its tray slot.
+    Picked { slot: usize },
+    /// It was let go over a spot it fits.
     Placed,
     /// It didn't fit: it goes back to its tray slot from where it was let go.
     Returned { slot: usize, from: Vec2 },
@@ -73,16 +75,16 @@ impl Controls {
     }
 
     /// Runs this frame's pointer events: picks up, carries and drops pieces. Returns the
-    /// placements for the game to make, and what became of each dropped piece. While
+    /// placements for the game to make, and what happened to the piece in hand. While
     /// `live` is false (paused or over), pieces can't be picked up and a carried one goes
     /// back.
-    pub fn drag(&mut self, layout: &Layout, game: &Game, live: bool) -> (Vec<Action>, Vec<Drop>) {
+    pub fn drag(&mut self, layout: &Layout, game: &Game, live: bool) -> (Vec<Action>, Vec<Hand>) {
         let mut actions = Vec::new();
         let mut drops = Vec::new();
         let tray: [_; TRAY] = std::array::from_fn(|i| game.shape(i));
         if !live {
             if let Some(h) = self.held.take() {
-                drops.push(Drop::Returned {
+                drops.push(Hand::Returned {
                     slot: h.slot,
                     from: h.origin(),
                 });
@@ -94,6 +96,9 @@ impl Controls {
                     self.press = Some(at);
                     if live && self.held.is_none() {
                         self.held = drag::pick(layout, tray, at, 0.0);
+                        if let Some(h) = &self.held {
+                            drops.push(Hand::Picked { slot: h.slot });
+                        }
                     }
                 }
                 Pointer::Move(at) => {
@@ -111,9 +116,9 @@ impl Controls {
                             match placed {
                                 Some((x, y)) => {
                                     actions.push(Action::Place { slot: h.slot, x, y });
-                                    drops.push(Drop::Placed);
+                                    drops.push(Hand::Placed);
                                 }
-                                None => drops.push(Drop::Returned {
+                                None => drops.push(Hand::Returned {
                                     slot: h.slot,
                                     from: h.origin(),
                                 }),

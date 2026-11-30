@@ -1,5 +1,6 @@
 //! Tessera: a mosaic-studio block-placement puzzle game.
 
+mod audio;
 mod core;
 mod dev;
 mod fx;
@@ -10,6 +11,7 @@ mod layout;
 mod platform;
 mod render;
 mod save;
+mod synth;
 
 use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
@@ -69,6 +71,7 @@ async fn main() {
         None => save.reduced_motion,
     };
     let mut fx = fx::Fx::new(reduced);
+    let mut audio = audio::Audio::load(save.muted).await;
     let mut game = Game::new(dev::Shot::seed().unwrap_or_else(time_seed), save.best);
     let mut controls = Controls::new();
 
@@ -85,6 +88,11 @@ async fn main() {
             break;
         }
 
+        if keys.mute {
+            audio.muted = !audio.muted;
+            save.muted = audio.muted;
+            let _ = save.store();
+        }
         if keys.motion {
             save.reduced_motion = !save.reduced_motion;
             fx.set_reduced(save.reduced_motion);
@@ -92,12 +100,13 @@ async fn main() {
         }
 
         let live = !game.is_paused() && !game.is_over();
-        let (actions, drops) = controls.drag(&layout, &game, live);
+        let (actions, hand) = controls.drag(&layout, &game, live);
         for a in actions {
             game.apply(a);
         }
-        for d in drops {
-            if let input::Drop::Returned { slot, from } = d {
+        for h in hand {
+            audio.hand(&h);
+            if let input::Hand::Returned { slot, from } = h {
                 fx.glide(slot, from);
             }
         }
@@ -113,6 +122,7 @@ async fn main() {
                 save_best(&mut save, &game);
             }
             fx.handle(&e);
+            audio.handle(&e);
         }
         fx.update(dt, &game);
 
