@@ -273,7 +273,7 @@ mod tests {
         g.take_events();
         assert!(g.try_place(0, 0, 0));
         assert_eq!(g.tray[0], None);
-        assert_eq!(g.score, s.cells());
+        assert_eq!(g.score, s.cells() * score::POINTS_PER_CELL);
         assert_eq!(g.stats.pieces, 1);
         assert!(matches!(
             g.take_events()[0],
@@ -330,9 +330,9 @@ mod tests {
         g.take_events();
 
         assert!(g.try_place(0, 7, 0));
-        assert_eq!((g.combo.streak, g.score), (1, 1 + 10));
+        assert_eq!((g.combo.streak, g.score), (1, 10 + 100));
         assert!(g.try_place(1, 7, 1));
-        assert_eq!((g.combo.streak, g.score), (2, 11 + 1 + 30));
+        assert_eq!((g.combo.streak, g.score), (2, 110 + 10 + 300));
         let events = g.take_events();
         assert!(events.iter().any(|e| matches!(
             e,
@@ -342,7 +342,7 @@ mod tests {
                     cols: 0
                 },
                 streak: 2,
-                bonus: 30,
+                bonus: 300,
                 clean: false,
                 ..
             }
@@ -352,7 +352,7 @@ mod tests {
         assert!(g.try_place(2, 0, 5));
         assert_eq!(
             (g.combo.streak, g.combo.grace_left(), g.score),
-            (2, 1, 42 + 3)
+            (2, 1, 420 + 30)
         );
         g.tray = [Some(mono), Some(mono), Some(mono)];
         assert!(g.try_place(0, 0, 7));
@@ -376,12 +376,12 @@ mod tests {
         g.tray = [Some(mono), Some(mono), Some(mono)];
         g.take_events();
         assert!(g.try_place(0, 7, 0));
-        assert_eq!(g.score, 1 + 10 + 300);
+        assert_eq!(g.score, 10 + 100 + 3000);
         assert!(g.take_events().iter().any(|e| matches!(
             e,
             Event::Cleared {
                 clean: true,
-                bonus: 310,
+                bonus: 3100,
                 ..
             }
         )));

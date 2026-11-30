@@ -15,10 +15,10 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
   that clear in between. Every deal is reproducible from the game's seed. The method, and
   why it always finds a deal, is in [docs/DEALING.md](docs/DEALING.md).
 - **Scoring:**
-  - 1 point per tile laid.
-  - A line bonus of 10 × n(n+1)/2 for n lines at once: 10, 30, 60, 100…
-  - A cross bonus of 20 for each place a cleared row meets a cleared column.
-  - A clean-bed bonus of 300 when a clear leaves the bed empty.
+  - 10 points per tile laid.
+  - A line bonus of 100 × n(n+1)/2 for n lines at once: 100, 300, 600, 1,000…
+  - A cross bonus of 200 for each place a cleared row meets a cleared column.
+  - A clean-bed bonus of 3,000 when a clear leaves the bed empty.
   - A combo: for a streak of n clearing placements the bonuses are multiplied by n(n+1)/2,
     so ×1, ×3, ×6, ×10, ×15… with no cap, and a long streak is a jackpot. The streak
     survives two placements in a row that clear nothing and ends on the third; dots beside
@@ -48,7 +48,7 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
     bass, a marimba, clay-pot percussion and an ocarina tune.
     - The marimba fills out as the score grows.
     - The percussion lifts during a combo.
-    - The ocarina comes in past 800 points.
+    - The ocarina comes in past 8,000 points.
     - The music ducks while paused and fades at the end.
 - **Screens:**
   - a title screen that lays the name in tiles;

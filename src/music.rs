@@ -31,9 +31,9 @@ impl Stem {
 }
 
 /// The score at which the marimba joins in full.
-pub const MARIMBA_SCORE: u32 = 250;
+pub const MARIMBA_SCORE: u32 = 2500;
 /// The score at which the ocarina takes up the tune.
-pub const LEAD_SCORE: u32 = 800;
+pub const LEAD_SCORE: u32 = 8000;
 
 /// Target stem volumes (in `Stem::ALL` order) for the game's state. The guitar always
 /// plays. The marimba comes in softly and fills out with the score. The clay percussion
