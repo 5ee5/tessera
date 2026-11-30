@@ -31,6 +31,9 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
   - Empty sockets carry chalk guide ticks.
   - While you carry a piece, its landing spot is outlined in chalk, and the lines it would
     complete are glazed in its colour.
+  - **Themes:** as the score climbs, the studio moves through five looks: Studio, Garden
+    (5,000), Azulejo (15,000), Byzantine (35,000) and Night Kiln (75,000). Each washes in
+    over a second, with its name over the bed. A new game starts back in the Studio.
 - **Motion:**
   - Cleared lines flash and lift off tile by tile.
   - Laid tiles press into the bed.
@@ -43,7 +46,8 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
     - a wooden tock when it won't go;
     - pentatonic kiln chimes that grow with the lines set;
     - marimba pings that climb with a combo;
-    - clay-pot notes when the panel is full.
+    - clay-pot notes when the panel is full;
+    - a slow run of bells over a swelling chord when the studio moves into a new theme.
   - **Music:** an original 30-second loop in four layers: a plucked nylon guitar with
     bass, a marimba, clay-pot percussion and an ocarina tune.
     - The marimba fills out as the score grows.
@@ -219,7 +223,9 @@ license and notes are in [`assets/fonts/`](assets/fonts/README.md).
   - `mod.rs` brings them together.
 - `src/layout.rs`: where everything goes for tall and wide screens (unit tested).
 - `src/render.rs`: all drawing.
-- `src/fx.rs`: motion: lifting tiles, settling, gliding, popups and the score counter.
+- `src/fx.rs`: motion: lifting tiles, settling, gliding, popups, the score counter and the
+  wash from one theme to the next.
+- `src/theme.rs`: the five themes' palettes and milestones (contrast unit tested).
 - `src/synth.rs`: procedural sound effects and WAV encoding (unit tested).
 - `src/music.rs`: procedural music: harmony, melody and the four stems (unit tested).
 - `src/audio.rs`: plays effects for game events and mixes the music stems.

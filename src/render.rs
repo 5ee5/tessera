@@ -8,42 +8,20 @@ use crate::core::{score, Game, Lines, Phase, Shape, SIZE, TRAY};
 use crate::fx::{ease_out, Fx};
 use crate::input::{snap, Held};
 use crate::layout::{Button, Layout};
+use crate::theme::{self, Palette};
 
 // ---------- tokens ----------
 
-/// The studio wall: lime plaster.
-const PLASTER: Color = color_u8!(0xCB, 0xC7, 0xBB, 0xFF);
-/// Recesses in the plaster: the tray wells.
-const PLASTER_SHADE: Color = color_u8!(0xBC, 0xB7, 0xA9, 0xFF);
-/// The setting bed: dark, wet grout.
-const BED: Color = color_u8!(0x3A, 0x3F, 0x44, 0xFF);
-/// An empty socket in the bed, a shade lighter.
-const SOCKET: Color = color_u8!(0x44, 0x4A, 0x50, 0xFF);
-/// Text on plaster.
-const INK: Color = color_u8!(0x2B, 0x2E, 0x31, 0xFF);
-/// Chalk: guide marks and text on the bed.
-const CHALK: Color = color_u8!(0xEE, 0xEB, 0xE2, 0xFF);
+/// Shadows under lifted tiles, the same in every theme.
+const SHADOW: Color = color_u8!(0x2B, 0x2E, 0x31, 0xFF);
 
-/// Glazes, in `core::shape` order: terracotta, sage, teal, ochre, lavender, slate blue, rose.
-/// Each is at least 3:1 against `BED` (WCAG non-text contrast), checked by a test.
-pub const GLAZES: [Color; GLAZE_COUNT] = [
-    color_u8!(0xC8, 0x7A, 0x5E, 0xFF),
-    color_u8!(0x93, 0xAD, 0x8C, 0xFF),
-    color_u8!(0x67, 0xA3, 0xA0, 0xFF),
-    color_u8!(0xCF, 0xA8, 0x55, 0xFF),
-    color_u8!(0xA7, 0x95, 0xC0, 0xFF),
-    color_u8!(0x86, 0x9C, 0xC0, 0xFF),
-    color_u8!(0xCD, 0x94, 0x92, 0xFF),
-];
-
-/// The border of small tesserae framing the bed, two muted tones alternating.
-const BORDER: [Color; 2] = [
-    color_u8!(0xA9, 0x8F, 0x76, 0xFF),
-    color_u8!(0x8E, 0x93, 0x8A, 0xFF),
-];
+/// The palette to draw with: the theme the studio is in, or a blend while it changes.
+fn pal() -> Palette {
+    theme::current()
+}
 
 pub fn glaze(i: u8) -> Color {
-    GLAZES[i as usize % GLAZES.len()]
+    pal().glazes[i as usize % GLAZE_COUNT]
 }
 
 pub fn mix(a: Color, b: Color, t: f32) -> Color {
@@ -189,7 +167,7 @@ impl Renderer {
     }
 
     pub fn draw(&self, game: &Game, fx: &Fx, l: &Layout, held: Option<&Held>, view: &View) {
-        clear_background(PLASTER);
+        clear_background(pal().plaster);
         self.draw_frame(l);
         if let Some(t) = view.title {
             self.draw_title(game, l, t, view);
@@ -250,12 +228,18 @@ impl Renderer {
             ] {
                 let k = (i + side) as usize % 2;
                 let tone = 0.92 + 0.08 * hash(i, side, 7);
-                let c = BORDER[k];
+                let c = pal().border[k];
                 let c = Color::new(c.r * tone, c.g * tone, c.b * tone, 1.0);
                 draw_rectangle(x + g, y + g, step - 2.0 * g, step - 2.0 * g, c);
             }
         }
-        draw_rectangle(b.x - pad, b.y - pad, b.w + 2.0 * pad, b.h + 2.0 * pad, BED);
+        draw_rectangle(
+            b.x - pad,
+            b.y - pad,
+            b.w + 2.0 * pad,
+            b.h + 2.0 * pad,
+            pal().bed,
+        );
     }
 
     /// The bed's tiles and sockets. The tiles in lines the carried piece would complete
@@ -269,8 +253,8 @@ impl Renderer {
                 match game.board.glaze(x, y) {
                     Some(g) => {
                         let c = match (on, tint) {
-                            (true, Some(t)) => mix(t, CHALK, 0.2),
-                            (true, None) => mix(glaze(g), CHALK, 0.35),
+                            (true, Some(t)) => mix(t, pal().chalk, 0.2),
+                            (true, None) => mix(glaze(g), pal().chalk, 0.35),
                             _ => glaze(g),
                         };
                         let k = fx.settle_scale(x, y);
@@ -294,14 +278,14 @@ impl Renderer {
     fn socket(&self, p: Vec2, cell: f32, lit: bool) {
         let g = cell * 0.07;
         let fill = if lit {
-            mix(SOCKET, CHALK, 0.22)
+            mix(pal().socket, pal().chalk, 0.22)
         } else {
-            SOCKET
+            pal().socket
         };
         draw_rectangle(p.x + g, p.y + g, cell - 2.0 * g, cell - 2.0 * g, fill);
         let tick = cell * 0.12;
         let w = (cell * 0.025).max(1.0);
-        let c = alpha(CHALK, if lit { 0.5 } else { 0.12 });
+        let c = alpha(pal().chalk, if lit { 0.5 } else { 0.12 });
         for (cx, cy, dx, dy) in [
             (p.x + g, p.y + g, 1.0, 1.0),
             (p.x + cell - g, p.y + g, -1.0, 1.0),
@@ -322,7 +306,7 @@ impl Renderer {
         for (dx, dy) in s.offsets() {
             let p = origin + vec2(dx as f32, dy as f32) * cell;
             if clears {
-                let c = mix(glaze(s.glaze), CHALK, 0.2);
+                let c = mix(glaze(s.glaze), pal().chalk, 0.2);
                 tessera(p, cell, c, (dx as i32 + 50, dy as i32 + 50), 0.85);
             }
             draw_rectangle(
@@ -338,7 +322,7 @@ impl Renderer {
                 cell - 2.0 * g,
                 cell - 2.0 * g,
                 w,
-                alpha(CHALK, 0.8),
+                alpha(pal().chalk, 0.8),
             );
         }
     }
@@ -358,7 +342,7 @@ impl Renderer {
                 well,
                 r.w.min(r.h) * 0.12,
                 (l.cell * 0.03).max(1.0),
-                alpha(INK, 0.35),
+                alpha(pal().ink, 0.35),
             );
             if carried == Some(slot) {
                 continue;
@@ -401,7 +385,7 @@ impl Renderer {
                 p.y + cell * 0.06,
                 cell * 0.88,
                 cell * 0.88,
-                alpha(INK, 0.18),
+                alpha(SHADOW, 0.18),
             );
         }
         for (dx, dy) in s.offsets() {
@@ -428,7 +412,7 @@ impl Renderer {
             } else {
                 0.45 * (1.0 - k * 3.0).max(0.0)
             };
-            let c = mix(glaze(t.glaze), CHALK, flash);
+            let c = mix(glaze(t.glaze), pal().chalk, flash);
             let size = l.cell * grow;
             let at = p - vec2((size - l.cell) / 2.0, rise + (size - l.cell) / 2.0);
             tessera(at, size, c, (t.x as i32, t.y as i32), 1.0 - k * k);
@@ -455,9 +439,9 @@ impl Renderer {
             );
             at.x = at.x.clamp(lo + w / 2.0, hi - w / 2.0);
             let warm = if p.heat < 0.5 {
-                mix(CHALK, GLAZES[3], p.heat * 2.0)
+                mix(pal().chalk, pal().glazes[3], p.heat * 2.0)
             } else {
-                mix(GLAZES[3], GLAZES[0], (p.heat - 0.5) * 2.0)
+                mix(pal().glazes[3], pal().glazes[0], (p.heat - 0.5) * 2.0)
             };
             let a = p.opacity();
             for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
@@ -468,7 +452,7 @@ impl Renderer {
                     at.y + dy * o,
                     size,
                     Weight::Bold,
-                    alpha(BED, 0.8 * a),
+                    alpha(pal().bed, 0.8 * a),
                 );
             }
             self.text_centered(&p.text, at.x, at.y, size, Weight::Bold, alpha(warm, a));
@@ -483,11 +467,18 @@ impl Renderer {
         if l.tall {
             // A bar over the board: score on the left, best under it, combo beside.
             let y = h.y + h.h * 0.5;
-            let w = self.text(&score, h.x, y, ty.t36, Weight::Bold, INK);
-            self.text(&best, h.x, y + ty.t18 * 1.1, ty.t18, Weight::Regular, INK);
+            let w = self.text(&score, h.x, y, ty.t36, Weight::Bold, pal().ink);
+            self.text(
+                &best,
+                h.x,
+                y + ty.t18 * 1.1,
+                ty.t18,
+                Weight::Regular,
+                pal().ink,
+            );
             if game.combo.streak > 1 {
                 let x = h.x + w + ty.t24;
-                let w = self.text(&combo_label(game), x, y, ty.t24, Weight::Bold, INK);
+                let w = self.text(&combo_label(game), x, y, ty.t24, Weight::Bold, pal().ink);
                 self.draw_grace(game, x + w + ty.t12 * 0.8, y, ty.t24);
             }
         } else {
@@ -495,20 +486,20 @@ impl Renderer {
                 self.text_fitted(text, h.x, y, size, h.w, w, c);
             };
             let mut y = h.y + ty.t36;
-            fit("Tessera", y, ty.t36, Weight::Bold, INK);
+            fit("Tessera", y, ty.t36, Weight::Bold, pal().ink);
             y += ty.t24 * 2.0;
-            fit("Score", y, ty.t18, Weight::Regular, INK);
+            fit("Score", y, ty.t18, Weight::Regular, pal().ink);
             y += ty.t36 * 1.05;
-            fit(&score, y, ty.t36, Weight::Bold, INK);
+            fit(&score, y, ty.t36, Weight::Bold, pal().ink);
             y += ty.t18 * 1.4;
-            fit(&best, y, ty.t18, Weight::Regular, INK);
+            fit(&best, y, ty.t18, Weight::Regular, pal().ink);
             if game.combo.streak > 1 {
                 y += ty.t24 * 2.0;
                 let label = combo_label(game);
-                let w = self.text_fitted(&label, h.x, y, ty.t24, h.w, Weight::Bold, INK);
+                let w = self.text_fitted(&label, h.x, y, ty.t24, h.w, Weight::Bold, pal().ink);
                 self.draw_grace(game, h.x + w + ty.t12 * 0.8, y, ty.t24);
             }
-            let soft = alpha(INK, 0.7);
+            let soft = alpha(pal().ink, 0.7);
             let mut y = l.pause.y - ty.t12 * 3.6;
             let lines: &[&str] = if view.touch {
                 &["Drag pieces onto the bed"]
@@ -531,9 +522,9 @@ impl Renderer {
         for i in 0..score::GRACE {
             let cx = x + r + i as f32 * r * 3.0;
             if i < left {
-                draw_circle(cx, cy, r, INK);
+                draw_circle(cx, cy, r, pal().ink);
             } else {
-                draw_circle_lines(cx, cy, r, r * 0.4, alpha(INK, 0.5));
+                draw_circle_lines(cx, cy, r, r * 0.4, alpha(pal().ink, 0.5));
             }
         }
     }
@@ -546,7 +537,7 @@ impl Renderer {
             r.y + g,
             r.w - 2.0 * g,
             r.h - 2.0 * g,
-            PLASTER_SHADE,
+            pal().plaster_shade,
         );
         draw_rectangle_lines(
             r.x + g,
@@ -554,7 +545,7 @@ impl Renderer {
             r.w - 2.0 * g,
             r.h - 2.0 * g,
             (r.w * 0.03).max(1.0),
-            alpha(INK, 0.5),
+            alpha(pal().ink, 0.5),
         );
         let c = r.center();
         let s = r.w * 0.16;
@@ -563,11 +554,11 @@ impl Renderer {
                 c + vec2(-s * 0.8, -s * 1.2),
                 c + vec2(-s * 0.8, s * 1.2),
                 c + vec2(s * 1.2, 0.0),
-                INK,
+                pal().ink,
             );
         } else {
-            draw_rectangle(c.x - s * 1.1, c.y - s * 1.2, s * 0.7, s * 2.4, INK);
-            draw_rectangle(c.x + s * 0.4, c.y - s * 1.2, s * 0.7, s * 2.4, INK);
+            draw_rectangle(c.x - s * 1.1, c.y - s * 1.2, s * 0.7, s * 2.4, pal().ink);
+            draw_rectangle(c.x + s * 0.4, c.y - s * 1.2, s * 0.7, s * 2.4, pal().ink);
         }
     }
 
@@ -580,7 +571,7 @@ impl Renderer {
             b.y - pad,
             b.w + 2.0 * pad,
             b.h + 2.0 * pad,
-            alpha(BED, 0.9 * a),
+            alpha(pal().bed, 0.9 * a),
         );
     }
 
@@ -591,13 +582,13 @@ impl Renderer {
         let size = (r.h * 0.42).min(ty.t24);
         if primary {
             let g = r.h * 0.07;
-            draw_rectangle(r.x, r.y, r.w, r.h, alpha(mix(glaze(3), BED, 0.3), a));
+            draw_rectangle(r.x, r.y, r.w, r.h, alpha(mix(glaze(3), pal().bed, 0.3), a));
             draw_rectangle(
                 r.x,
                 r.y,
                 r.w - g,
                 r.h - g,
-                alpha(mix(glaze(3), CHALK, 0.25), a),
+                alpha(mix(glaze(3), pal().chalk, 0.25), a),
             );
             draw_rectangle(
                 r.x + g,
@@ -614,11 +605,11 @@ impl Renderer {
                 size,
                 r.w * 0.9,
                 Weight::Bold,
-                alpha(INK, a),
+                alpha(pal().on_glaze, a),
             );
         } else {
             let lw = (r.h * 0.04).max(1.5);
-            draw_rectangle_lines(r.x, r.y, r.w, r.h, lw, alpha(CHALK, 0.75 * a));
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, lw, alpha(pal().chalk, 0.75 * a));
             let w = self
                 .measure(label, size, Weight::Regular)
                 .width
@@ -630,7 +621,7 @@ impl Renderer {
                 size,
                 r.w * 0.86,
                 Weight::Regular,
-                alpha(CHALK, a),
+                alpha(pal().chalk, a),
             );
         }
     }
@@ -645,7 +636,7 @@ impl Renderer {
             l.pause_heading_y(view.button_h, view.touch),
             ty.t36,
             Weight::Bold,
-            CHALK,
+            pal().chalk,
         );
         let on_off = |name: &str, on: bool| format!("{name} {}", if on { "on" } else { "off" });
         for (b, r) in l.pause_buttons(view.button_h, view.touch) {
@@ -667,7 +658,7 @@ impl Renderer {
                 y,
                 ty.t12,
                 Weight::Regular,
-                alpha(CHALK, 0.6),
+                alpha(pal().chalk, 0.6),
             );
         }
     }
@@ -695,7 +686,7 @@ impl Renderer {
         } else {
             "No room left"
         };
-        self.text_centered(heading, cx, y, ty.t36, Weight::Bold, alpha(CHALK, k));
+        self.text_centered(heading, cx, y, ty.t36, Weight::Bold, alpha(pal().chalk, k));
         let s = &game.stats;
         let rows = [
             ("Score", group_digits(game.score)),
@@ -718,9 +709,9 @@ impl Renderer {
             } else {
                 Weight::Regular
             };
-            let lw = self.text(label, x0, y, size, w, alpha(CHALK, k));
+            let lw = self.text(label, x0, y, size, w, alpha(pal().chalk, k));
             let vw = self.measure(value, size, w).width;
-            self.text(value, x1 - vw, y, size, w, alpha(CHALK, k));
+            self.text(value, x1 - vw, y, size, w, alpha(pal().chalk, k));
             // Dotted leaders between label and value.
             let dot = size * 0.32;
             let mut x = x0 + lw + dot;
@@ -729,7 +720,7 @@ impl Renderer {
                     x,
                     y - size * 0.12,
                     (size * 0.035).max(0.8),
-                    alpha(CHALK, 0.35 * k),
+                    alpha(pal().chalk, 0.35 * k),
                 );
                 x += dot;
             }
@@ -777,7 +768,7 @@ impl Renderer {
                 p.y + size * 0.68,
                 fs,
                 Weight::Bold,
-                alpha(INK, k * 0.85),
+                alpha(pal().on_glaze, k * 0.85),
             );
         }
         let shown = view.reduced || t > TITLE_LAND;
@@ -799,7 +790,7 @@ impl Renderer {
                 l.cell_pos(0.0, 5.2).y,
                 ty.t24,
                 Weight::Bold,
-                alpha(CHALK, a),
+                alpha(pal().chalk, a),
             );
             let help = "Drag pieces onto the bed. Fill a row or a column to set it.";
             let w = self
@@ -813,7 +804,7 @@ impl Renderer {
                 ty.t12 * 1.2,
                 l.board.w * 0.9,
                 Weight::Regular,
-                alpha(CHALK, 0.7 * a),
+                alpha(pal().chalk, 0.7 * a),
             );
             if game.best > 0 {
                 self.text_centered(
@@ -822,15 +813,23 @@ impl Renderer {
                     l.cell_pos(0.0, 7.2).y,
                     ty.t18,
                     Weight::Regular,
-                    alpha(CHALK, 0.8 * a),
+                    alpha(pal().chalk, 0.8 * a),
                 );
             }
         }
         // The plaster around stays quiet: just the name in the score area on a wide screen.
         if !l.tall {
             let h = l.hud;
-            self.text_fitted("Tessera", h.x, h.y + ty.t36, ty.t36, h.w, Weight::Bold, INK);
-            let soft = alpha(INK, 0.7);
+            self.text_fitted(
+                "Tessera",
+                h.x,
+                h.y + ty.t36,
+                ty.t36,
+                h.w,
+                Weight::Bold,
+                pal().ink,
+            );
+            let soft = alpha(pal().ink, 0.7);
             let mut y = h.y + ty.t36 + ty.t24 * 1.6;
             for line in [
                 "A mosaic puzzle",
@@ -901,8 +900,8 @@ pub fn tessera(p: Vec2, cell: f32, color: Color, seed: (i32, i32), opacity: f32)
         (color.b * tone).min(1.0),
         opacity,
     );
-    let dark = alpha(mix(face, BED, 0.35), opacity);
-    let light = alpha(mix(face, CHALK, 0.3), opacity);
+    let dark = alpha(mix(face, pal().bed, 0.35), opacity);
+    let light = alpha(mix(face, pal().chalk, 0.3), opacity);
     // The bevel: the whole tile dark, a light upper-left, then the face inset.
     quad(a, b, c, d, dark);
     let e = cell * 0.06;
@@ -918,7 +917,7 @@ pub fn tessera(p: Vec2, cell: f32, color: Color, seed: (i32, i32), opacity: f32)
     );
     // Sheen: a pale sliver near the top-left.
     let s0 = inset(a, 1.6, 1.6);
-    let sheen = alpha(CHALK, 0.22 * opacity);
+    let sheen = alpha(pal().chalk, 0.22 * opacity);
     draw_triangle(
         s0,
         s0 + vec2(cell * 0.32, 0.0),
@@ -953,36 +952,6 @@ fn combo_label(game: &Game) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn luminance(c: Color) -> f32 {
-        let lin = |v: f32| {
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
-    }
-
-    fn contrast(a: Color, b: Color) -> f32 {
-        let (x, y) = (luminance(a), luminance(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    }
-
-    #[test]
-    fn every_glaze_stands_out_on_the_bed() {
-        for (i, &g) in GLAZES.iter().enumerate() {
-            let c = contrast(g, BED);
-            assert!(c >= 3.0, "glaze {i} is only {c:.2}:1 on the bed");
-        }
-    }
-
-    #[test]
-    fn text_reads_on_its_ground() {
-        assert!(contrast(INK, PLASTER) >= 7.0);
-        assert!(contrast(CHALK, BED) >= 7.0);
-    }
 
     #[test]
     fn digits_are_grouped_in_threes() {
