@@ -18,6 +18,10 @@ use crate::input::Controls;
 use crate::layout::Layout;
 use crate::save::Save;
 
+/// Alegreya Sans, under the SIL Open Font License (see assets/fonts/README.md).
+const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/AlegreyaSans-Bold.ttf");
+const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/AlegreyaSans-Regular.ttf");
+
 fn window_conf() -> Conf {
     let (window_width, window_height) = dev::Shot::window().unwrap_or((1000, 760));
     Conf {
@@ -44,6 +48,10 @@ fn time_seed() -> u64 {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    let fonts = render::Fonts {
+        bold: load_ttf_font_from_bytes(BOLD_FONT).ok(),
+        regular: load_ttf_font_from_bytes(REGULAR_FONT).ok(),
+    };
     let mut save = Save::load(Save::new(platform::reduced_motion_default()));
     let mut shot = dev::Shot::from_env();
     let mut game = Game::new(dev::Shot::seed().unwrap_or_else(time_seed), save.best);
@@ -89,7 +97,7 @@ async fn main() {
         if let Some(s) = shot.as_mut() {
             s.play(&mut game);
         }
-        render::draw(&game, &layout, controls.held());
+        render::draw(&fonts, &game, &layout, controls.held());
         if shot.as_mut().is_some_and(|s| s.after_frame()) {
             break;
         }

@@ -42,11 +42,33 @@ fn shape_at(shape: &Shape, origin: Vec2, cell: f32, color: Color) {
     }
 }
 
-fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
-    draw_text(s, x, y, size, color);
+/// The bundled faces. macroquad's built-in font stands in for any that failed to load.
+pub struct Fonts {
+    pub bold: Option<Font>,
+    pub regular: Option<Font>,
 }
 
-pub fn draw(game: &Game, layout: &Layout, held: Option<&Held>) {
+fn text(font: Option<&Font>, s: &str, x: f32, y: f32, size: f32, color: Color) {
+    draw_text_ex(
+        s,
+        x,
+        y,
+        TextParams {
+            font,
+            font_size: size.round().max(1.0) as u16,
+            color,
+            ..Default::default()
+        },
+    );
+}
+
+fn width(font: Option<&Font>, s: &str, size: f32) -> f32 {
+    measure_text(s, font, size.round().max(1.0) as u16, 1.0).width
+}
+
+pub fn draw(fonts: &Fonts, game: &Game, layout: &Layout, held: Option<&Held>) {
+    let bold = fonts.bold.as_ref();
+    let regular = fonts.regular.as_ref();
     clear_background(MORTAR);
     let l = layout;
     let b = l.board;
@@ -122,8 +144,9 @@ pub fn draw(game: &Game, layout: &Layout, held: Option<&Held>) {
     let h = l.hud;
     let big = l.cell * 0.7;
     let small = l.cell * 0.38;
-    text(&game.score.to_string(), h.x, h.y + big, big, INK);
+    text(bold, &game.score.to_string(), h.x, h.y + big, big, INK);
     text(
+        regular,
         &format!("Best {}", game.best),
         h.x,
         h.y + big + small * 1.3,
@@ -132,6 +155,7 @@ pub fn draw(game: &Game, layout: &Layout, held: Option<&Held>) {
     );
     if game.streak > 1 {
         text(
+            regular,
             &format!("Combo x{}", game.streak),
             h.x,
             h.y + big + small * 2.6,
@@ -141,6 +165,7 @@ pub fn draw(game: &Game, layout: &Layout, held: Option<&Held>) {
     }
     draw_rectangle_lines(l.pause.x, l.pause.y, l.pause.w, l.pause.h, 2.0, INK);
     text(
+        bold,
         "II",
         l.pause.x + l.pause.w * 0.3,
         l.pause.y + l.pause.h * 0.7,
@@ -163,7 +188,7 @@ pub fn draw(game: &Game, layout: &Layout, held: Option<&Held>) {
     if let Some(msg) = banner {
         draw_rectangle(0.0, 0.0, l.width, l.height, Color::new(0.0, 0.0, 0.0, 0.35));
         let size = l.cell * 0.5;
-        let w = measure_text(msg, None, size as u16, 1.0).width;
-        text(msg, (l.width - w) / 2.0, l.height / 2.0, size, WHITE);
+        let w = width(bold, msg, size);
+        text(bold, msg, (l.width - w) / 2.0, l.height / 2.0, size, WHITE);
     }
 }
