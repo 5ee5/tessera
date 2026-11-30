@@ -40,10 +40,6 @@ impl Lines {
         self.rows.count_ones() + self.cols.count_ones()
     }
 
-    pub fn is_empty(self) -> bool {
-        self.count() == 0
-    }
-
     /// Every cell in these lines.
     pub fn mask(self) -> u64 {
         (0..SIZE).fold(0, |m, i| {
@@ -61,10 +57,12 @@ impl Lines {
         })
     }
 
+    #[cfg(test)]
     pub fn row_indices(self) -> impl Iterator<Item = u8> {
         (0..SIZE as u8).filter(move |i| self.rows >> i & 1 == 1)
     }
 
+    #[cfg(test)]
     pub fn col_indices(self) -> impl Iterator<Item = u8> {
         (0..SIZE as u8).filter(move |i| self.cols >> i & 1 == 1)
     }

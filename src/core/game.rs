@@ -79,6 +79,7 @@ pub struct Game {
     pub phase: Phase,
     pub stats: Stats,
     /// The seed this game started from: with the same placements it replays exactly.
+    #[allow(dead_code)] // Shown on the results card from Stage 12.
     pub seed: u64,
     rng: Rng,
     /// The best score before this game, to tell when it's beaten.
@@ -185,13 +186,10 @@ impl Game {
 
         let n = lines.count();
         let before = self.streak;
-        let Award {
-            cells,
-            bonus,
-            streak,
-        } = score::award(s.cells(), n, self.streak);
+        let award = score::award(s.cells(), n, self.streak);
+        let Award { bonus, streak, .. } = award;
         self.streak = streak;
-        self.score += cells + bonus;
+        self.score += award.total();
         self.stats.pieces += 1;
         self.stats.lines += n;
         self.stats.biggest_clear = self.stats.biggest_clear.max(n);

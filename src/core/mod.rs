@@ -9,5 +9,5 @@ pub mod score;
 pub mod shape;
 
 pub use board::{Board, Lines, SIZE};
-pub use game::{Action, Event, Game, Phase, Stats, TRAY};
-pub use shape::{Shape, ShapeId, SHAPES};
+pub use game::{Action, Event, Game, Phase, TRAY};
+pub use shape::Shape;

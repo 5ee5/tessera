@@ -1,0 +1,196 @@
+//! Where everything goes on screen, from the screen's size alone. Pure, so it's tested
+//! without a window.
+//!
+//! - **Tall** (a phone held upright, or a tall window): the score bar on top, the board
+//!   under it, and the tray of three pieces in a row under the board.
+//! - **Wide** (a desktop window): the score column on the left, the board in the middle,
+//!   and the tray of three stacked on the right, next to the mouse hand.
+
+use macroquad::math::{vec2, Rect, Vec2};
+
+use crate::core::{SIZE, TRAY};
+
+/// Taller than wide by this much switches to the tall layout.
+const TALL_RATIO: f32 = 1.15;
+
+/// The tray draws a shape this many cells wide at most, so the longest (5) has room.
+const TRAY_SPAN: f32 = 5.6;
+/// Tray pieces are at most this big next to the board's cells.
+const TRAY_SCALE: f32 = 0.6;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    pub width: f32,
+    pub height: f32,
+    pub tall: bool,
+    /// The mortar bed: SIZE × SIZE cells.
+    pub board: Rect,
+    pub cell: f32,
+    /// The score and best, and the title in the wide layout.
+    pub hud: Rect,
+    /// The tray slots, each the area that picks up its piece.
+    pub slots: [Rect; TRAY],
+    /// The cell size tray pieces are drawn at.
+    pub tray_cell: f32,
+    /// The pause button, inside the score area.
+    pub pause: Rect,
+}
+
+impl Layout {
+    pub fn new(width: f32, height: f32) -> Self {
+        let (w, h) = (width.max(1.0), height.max(1.0));
+        if h > w * TALL_RATIO {
+            Self::tall(w, h)
+        } else {
+            Self::wide(w, h)
+        }
+    }
+
+    fn tall(w: f32, h: f32) -> Self {
+        let m = w.min(h) * 0.05;
+        let hud_h = h * 0.11;
+        let tray_k = 0.45;
+        let side = (w - 2.0 * m).min((h - 2.0 * m - hud_h - 2.0 * m) / (1.0 + tray_k));
+        let tray_h = side * tray_k;
+        let total = hud_h + m + side + m + tray_h;
+        let top = (h - total) / 2.0;
+        let left = (w - side) / 2.0;
+        let hud = Rect::new(left, top, side, hud_h);
+        let board = Rect::new(left, top + hud_h + m, side, side);
+        let ty = board.bottom() + m;
+        let slots = std::array::from_fn(|i| {
+            Rect::new(left + side * i as f32 / 3.0, ty, side / 3.0, tray_h)
+        });
+        // The right end of the score bar.
+        let p = hud_h * 0.75;
+        let pause = Rect::new(hud.right() - p, hud.y + (hud_h - p) / 2.0, p, p);
+        Self::finish(w, h, true, board, hud, slots, pause)
+    }
+
+    fn wide(w: f32, h: f32) -> Self {
+        let m = w.min(h) * 0.05;
+        let side = (h - 2.0 * m).min(w * 0.56);
+        let col = ((w - side - 4.0 * m) / 2.0).min(side * 0.55);
+        let total = col + m + side + m + col;
+        let left = (w - total) / 2.0;
+        let top = (h - side) / 2.0;
+        let hud = Rect::new(left, top, col, side);
+        let board = Rect::new(left + col + m, top, side, side);
+        let tx = board.right() + m;
+        let slots =
+            std::array::from_fn(|i| Rect::new(tx, top + side * i as f32 / 3.0, col, side / 3.0));
+        // The foot of the score column.
+        let p = (col * 0.4).min(side * 0.12);
+        let pause = Rect::new(hud.x, hud.bottom() - p, p, p);
+        Self::finish(w, h, false, board, hud, slots, pause)
+    }
+
+    fn finish(
+        w: f32,
+        h: f32,
+        tall: bool,
+        board: Rect,
+        hud: Rect,
+        slots: [Rect; TRAY],
+        pause: Rect,
+    ) -> Self {
+        let cell = board.w / SIZE as f32;
+        let tray_cell = (slots[0].w.min(slots[0].h) / TRAY_SPAN).min(cell * TRAY_SCALE);
+        Self {
+            width: w,
+            height: h,
+            tall,
+            board,
+            cell,
+            hud,
+            slots,
+            tray_cell,
+            pause,
+        }
+    }
+
+    /// The top-left of board cell `(x, y)`.
+    pub fn cell_pos(&self, x: f32, y: f32) -> Vec2 {
+        vec2(self.board.x + x * self.cell, self.board.y + y * self.cell)
+    }
+
+    /// Where a `w` × `h` cell shape sits, centred in tray slot `slot`, top-left.
+    pub fn tray_origin(&self, slot: usize, w: u8, h: u8) -> Vec2 {
+        let r = self.slots[slot];
+        let size = vec2(w as f32, h as f32) * self.tray_cell;
+        r.center() - size / 2.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inside(outer: Rect, r: Rect) -> bool {
+        let e = 0.01;
+        r.x >= outer.x - e
+            && r.y >= outer.y - e
+            && r.right() <= outer.right() + e
+            && r.bottom() <= outer.bottom() + e
+    }
+
+    fn overlap(a: Rect, b: Rect) -> bool {
+        a.intersect(b).is_some_and(|i| i.w > 0.01 && i.h > 0.01)
+    }
+
+    #[test]
+    fn phones_and_tall_windows_get_the_tall_layout() {
+        assert!(Layout::new(1080.0, 2400.0).tall);
+        assert!(Layout::new(600.0, 900.0).tall);
+        assert!(!Layout::new(1000.0, 760.0).tall);
+        assert!(!Layout::new(800.0, 800.0).tall);
+    }
+
+    #[test]
+    fn everything_is_on_screen_and_apart() {
+        for (w, h) in [
+            (1080.0, 2400.0),
+            (720.0, 1280.0),
+            (1000.0, 760.0),
+            (1920.0, 1080.0),
+            (640.0, 480.0),
+            (800.0, 800.0),
+            (300.0, 1000.0),
+            (2000.0, 400.0),
+        ] {
+            let l = Layout::new(w, h);
+            let screen = Rect::new(0.0, 0.0, w, h);
+            let mut parts = vec![l.board, l.hud];
+            parts.extend(l.slots);
+            for (i, &a) in parts.iter().enumerate() {
+                assert!(inside(screen, a), "{w}×{h}: {a:?} off screen");
+                for &b in &parts[i + 1..] {
+                    assert!(!overlap(a, b), "{w}×{h}: {a:?} overlaps {b:?}");
+                }
+            }
+            assert!(inside(l.hud, l.pause));
+            assert!((l.board.w - l.board.h).abs() < 0.01);
+            assert!(l.tray_cell <= l.cell * TRAY_SCALE + 0.01);
+        }
+    }
+
+    #[test]
+    fn the_longest_piece_fits_its_slot() {
+        for (w, h) in [(1080.0, 2400.0), (1000.0, 760.0), (2000.0, 400.0)] {
+            let l = Layout::new(w, h);
+            for slot in 0..TRAY {
+                for (pw, ph) in [(5, 1), (1, 5), (3, 3)] {
+                    let o = l.tray_origin(slot, pw, ph);
+                    let r = Rect::new(o.x, o.y, pw as f32 * l.tray_cell, ph as f32 * l.tray_cell);
+                    assert!(inside(l.slots[slot], r), "{w}×{h} slot {slot} {pw}×{ph}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_board_gets_most_of_a_phone() {
+        let l = Layout::new(1080.0, 2400.0);
+        assert!(l.board.w > 1080.0 * 0.85);
+    }
+}

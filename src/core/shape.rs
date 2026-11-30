@@ -125,11 +125,6 @@ pub const SHAPES: [Shape; 37] = [
     shape("bar 2×3 v", &["##", "##", "##"], 2, TERRACOTTA),
 ];
 
-/// The sum of every shape's weight.
-pub fn total_weight() -> u32 {
-    SHAPES.iter().map(|s| s.weight).sum()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

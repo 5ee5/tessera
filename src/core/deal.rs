@@ -194,7 +194,7 @@ mod tests {
                 bits &= !(1 << (y * 8 + x));
             }
         }
-        assert!(Lines::of(bits).is_empty());
+        assert_eq!(Lines::of(bits).count(), 0);
         assert!(solvable(bits, &[id("I4 h"), id("domino h")]));
         assert!(brute(bits, &[id("I4 h"), id("domino h")]));
         // A mono clears nothing there, so the I4 never fits.
