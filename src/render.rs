@@ -7,7 +7,7 @@ use crate::core::shape::GLAZES as GLAZE_COUNT;
 use crate::core::{Game, Lines, Phase, Shape, SIZE, TRAY};
 use crate::fx::{ease_out, Fx};
 use crate::input::{snap, Held};
-use crate::layout::Layout;
+use crate::layout::{Button, Layout};
 
 // ---------- tokens ----------
 
@@ -188,9 +188,13 @@ impl Renderer {
         self.text(s, cx - width / 2.0, y, size, w, color);
     }
 
-    pub fn draw(&self, game: &Game, fx: &Fx, l: &Layout, held: Option<&Held>) {
+    pub fn draw(&self, game: &Game, fx: &Fx, l: &Layout, held: Option<&Held>, view: &View) {
         clear_background(PLASTER);
         self.draw_frame(l);
+        if let Some(t) = view.title {
+            self.draw_title(game, l, t, view);
+            return;
+        }
         let landing = held.and_then(|h| {
             let s = game.shape(h.slot)?;
             let (x, y) = snap(l, &game.board, s, h.origin())?;
@@ -204,16 +208,18 @@ impl Renderer {
         }
         self.draw_tray(game, fx, l, held.map(|h| h.slot));
         self.draw_popups(fx, l);
-        self.draw_hud(game, fx, l);
-        self.draw_pause_button(l.pause, game.is_paused());
+        self.draw_hud(game, fx, l, view);
+        if !game.is_over() {
+            self.draw_pause_button(l.pause, game.is_paused());
+        }
         if let Some(h) = held {
             if let Some(s) = game.shape(h.slot) {
                 self.draw_carried(s, h.origin(), l.cell);
             }
         }
         match game.phase {
-            Phase::Paused => self.draw_banner(l, "Paused", "Esc to carry on"),
-            Phase::Over(_) => self.draw_banner(l, "No room left", "R to start a new panel"),
+            Phase::Paused => self.draw_pause(l, view),
+            Phase::Over(t) => self.draw_results(game, l, t, view),
             Phase::Playing => {}
         }
     }
@@ -440,7 +446,7 @@ impl Renderer {
         }
     }
 
-    fn draw_hud(&self, game: &Game, fx: &Fx, l: &Layout) {
+    fn draw_hud(&self, game: &Game, fx: &Fx, l: &Layout, view: &View) {
         let ty = Type::of(l);
         let h = l.hud;
         let score = group_digits(fx.score());
@@ -485,7 +491,12 @@ impl Renderer {
             }
             let soft = alpha(INK, 0.7);
             let mut y = l.pause.y - ty.t12 * 3.6;
-            for line in ["Drag pieces onto the bed", "Esc  Pause", "M  Sound"] {
+            let lines: &[&str] = if view.touch {
+                &["Drag pieces onto the bed"]
+            } else {
+                &["Drag pieces onto the bed", "Esc  Pause", "M  Sound"]
+            };
+            for line in lines {
                 fit(line, y, ty.t12, Weight::Regular, soft);
                 y += ty.t12 * 1.3;
             }
@@ -525,27 +536,307 @@ impl Renderer {
         }
     }
 
-    fn draw_banner(&self, l: &Layout, title: &str, sub: &str) {
-        let ty = Type::of(l);
+    /// Covers the bed with grout, `a` of the way.
+    fn cover_bed(&self, l: &Layout, a: f32) {
         let b = l.board;
-        draw_rectangle(b.x, b.y, b.w, b.h, alpha(BED, 0.82));
+        let pad = l.cell * 0.12;
+        draw_rectangle(
+            b.x - pad,
+            b.y - pad,
+            b.w + 2.0 * pad,
+            b.h + 2.0 * pad,
+            alpha(BED, 0.9 * a),
+        );
+    }
+
+    /// A button: the primary one is an ochre-glazed tile with ink text, the others chalk
+    /// outlines on the bed, so there's one obvious way on.
+    fn button(&self, r: Rect, label: &str, primary: bool, a: f32, l: &Layout) {
+        let ty = Type::of(l);
+        let size = (r.h * 0.42).min(ty.t24);
+        if primary {
+            let g = r.h * 0.07;
+            draw_rectangle(r.x, r.y, r.w, r.h, alpha(mix(glaze(3), BED, 0.3), a));
+            draw_rectangle(
+                r.x,
+                r.y,
+                r.w - g,
+                r.h - g,
+                alpha(mix(glaze(3), CHALK, 0.25), a),
+            );
+            draw_rectangle(
+                r.x + g,
+                r.y + g,
+                r.w - 2.0 * g,
+                r.h - 2.0 * g,
+                alpha(glaze(3), a),
+            );
+            let w = self.measure(label, size, Weight::Bold).width.min(r.w * 0.9);
+            self.text_fitted(
+                label,
+                r.center().x - w / 2.0,
+                r.center().y + size * 0.33,
+                size,
+                r.w * 0.9,
+                Weight::Bold,
+                alpha(INK, a),
+            );
+        } else {
+            let lw = (r.h * 0.04).max(1.5);
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, lw, alpha(CHALK, 0.75 * a));
+            let w = self
+                .measure(label, size, Weight::Regular)
+                .width
+                .min(r.w * 0.86);
+            self.text_fitted(
+                label,
+                r.center().x - w / 2.0,
+                r.center().y + size * 0.33,
+                size,
+                r.w * 0.86,
+                Weight::Regular,
+                alpha(CHALK, a),
+            );
+        }
+    }
+
+    fn draw_pause(&self, l: &Layout, view: &View) {
+        let ty = Type::of(l);
+        self.cover_bed(l, 1.0);
+        let cx = l.board.center().x;
         self.text_centered(
-            title,
-            b.center().x,
-            b.center().y,
+            "Paused",
+            cx,
+            l.pause_heading_y(view.button_h),
             ty.t36,
             Weight::Bold,
             CHALK,
         );
-        self.text_centered(
-            sub,
-            b.center().x,
-            b.center().y + ty.t24 * 1.4,
-            ty.t18,
-            Weight::Regular,
-            alpha(CHALK, 0.85),
-        );
+        let on_off = |name: &str, on: bool| format!("{name} {}", if on { "on" } else { "off" });
+        for (b, r) in l.pause_buttons(view.button_h) {
+            let (label, primary) = match b {
+                Button::Resume => ("Carry on".to_owned(), true),
+                Button::Restart => ("New panel".to_owned(), false),
+                Button::Sound => (on_off("Sound", !view.muted), false),
+                Button::Music => (on_off("Music", view.music), false),
+                Button::Motion => (on_off("Motion", !view.reduced), false),
+            };
+            self.button(r, &label, primary, 1.0, l);
+        }
+        if !view.touch {
+            let y = l.board.bottom() - l.cell * 0.35;
+            self.text_centered(
+                "Esc carry on   R new panel   M sound   N music   F motion",
+                cx,
+                y,
+                ty.t12,
+                Weight::Regular,
+                alpha(CHALK, 0.6),
+            );
+        }
     }
+
+    /// The results card: what this panel came to, row by row with dotted leaders, laid over
+    /// the bed after a moment.
+    fn draw_results(&self, game: &Game, l: &Layout, t: f32, view: &View) {
+        let ty = Type::of(l);
+        let k = if view.reduced {
+            1.0
+        } else {
+            ease_out((t - RESULTS_DELAY) / 0.4)
+        };
+        if t < RESULTS_DELAY && !view.reduced {
+            return;
+        }
+        self.cover_bed(l, k);
+        let b = l.board;
+        let rise = (1.0 - k) * l.cell * 0.6;
+        let cx = b.center().x;
+        let mut y = b.y + l.cell * 1.05 + rise;
+        let new_best = game.score > 0 && game.score >= game.best && view.best_before < game.score;
+        let heading = if new_best {
+            "A new best"
+        } else {
+            "No room left"
+        };
+        self.text_centered(heading, cx, y, ty.t36, Weight::Bold, alpha(CHALK, k));
+        let s = &game.stats;
+        let rows = [
+            ("Score", group_digits(game.score)),
+            ("Best", group_digits(game.best)),
+            ("Lines set", s.lines.to_string()),
+            ("Pieces laid", s.pieces.to_string()),
+            ("Biggest clear", s.biggest_clear.to_string()),
+            ("Longest combo", s.best_streak.to_string()),
+            ("Time", format_time(s.time)),
+        ];
+        let x0 = b.x + b.w * 0.14;
+        let x1 = b.right() - b.w * 0.14;
+        y += l.cell * 0.95;
+        let step = (l.results_button(view.button_h).y - l.cell * 0.4 - y) / rows.len() as f32;
+        let step = step.min(ty.t18 * 1.9);
+        for (i, (label, value)) in rows.iter().enumerate() {
+            let size = if i == 0 { ty.t24 } else { ty.t18 };
+            let w = if i == 0 {
+                Weight::Bold
+            } else {
+                Weight::Regular
+            };
+            let lw = self.text(label, x0, y, size, w, alpha(CHALK, k));
+            let vw = self.measure(value, size, w).width;
+            self.text(value, x1 - vw, y, size, w, alpha(CHALK, k));
+            // Dotted leaders between label and value.
+            let dot = size * 0.32;
+            let mut x = x0 + lw + dot;
+            while x < x1 - vw - dot {
+                draw_circle(
+                    x,
+                    y - size * 0.12,
+                    (size * 0.035).max(0.8),
+                    alpha(CHALK, 0.35 * k),
+                );
+                x += dot;
+            }
+            y += step;
+        }
+        if t >= RESULTS_DELAY + 0.2 || view.reduced {
+            let label = if view.touch {
+                "New panel"
+            } else {
+                "New panel (R)"
+            };
+            self.button(l.results_button(view.button_h), label, true, k, l);
+        }
+    }
+
+    /// The title: the name laid in tiles across the empty bed, one tile at a time.
+    fn draw_title(&self, game: &Game, l: &Layout, t: f32, view: &View) {
+        let ty = Type::of(l);
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                self.socket(l.cell_pos(x as f32, y as f32), l.cell, false);
+            }
+        }
+        let letters = ['T', 'E', 'S', 'S', 'E', 'R', 'A'];
+        let glazes = [0u8, 3, 2, 1, 4, 5, 6];
+        for (i, ch) in letters.iter().enumerate() {
+            let start = i as f32 * TITLE_STEP;
+            let k = if view.reduced {
+                1.0
+            } else {
+                ((t - start) / 0.25).clamp(0.0, 1.0)
+            };
+            if k <= 0.0 {
+                continue;
+            }
+            let scale = 1.0 + 0.25 * (1.0 - ease_out(k));
+            let size = l.cell * scale;
+            let p = l.cell_pos(0.5 + i as f32, 2.5) - Vec2::splat((size - l.cell) / 2.0);
+            tessera(p, size, glaze(glazes[i]), (i as i32, 99), k);
+            let s = ch.to_string();
+            let fs = ty.t36 * scale;
+            self.text_centered(
+                &s,
+                p.x + size / 2.0,
+                p.y + size * 0.68,
+                fs,
+                Weight::Bold,
+                alpha(INK, k * 0.85),
+            );
+        }
+        let shown = view.reduced || t > TITLE_LAND;
+        let a = if view.reduced {
+            1.0
+        } else {
+            ((t - TITLE_LAND) / 0.5).clamp(0.0, 1.0)
+        };
+        if shown {
+            let cx = l.board.center().x;
+            let prompt = if view.touch {
+                "Tap to begin"
+            } else {
+                "Click or press Enter to begin"
+            };
+            self.text_centered(
+                prompt,
+                cx,
+                l.cell_pos(0.0, 5.2).y,
+                ty.t24,
+                Weight::Bold,
+                alpha(CHALK, a),
+            );
+            let help = "Drag pieces onto the bed. Fill a row or a column to set it.";
+            let w = self
+                .measure(help, ty.t12 * 1.2, Weight::Regular)
+                .width
+                .min(l.board.w * 0.9);
+            self.text_fitted(
+                help,
+                cx - w / 2.0,
+                l.cell_pos(0.0, 6.1).y,
+                ty.t12 * 1.2,
+                l.board.w * 0.9,
+                Weight::Regular,
+                alpha(CHALK, 0.7 * a),
+            );
+            if game.best > 0 {
+                self.text_centered(
+                    &format!("Best {}", group_digits(game.best)),
+                    cx,
+                    l.cell_pos(0.0, 7.2).y,
+                    ty.t18,
+                    Weight::Regular,
+                    alpha(CHALK, 0.8 * a),
+                );
+            }
+        }
+        // The plaster around stays quiet: just the name in the score area on a wide screen.
+        if !l.tall {
+            let h = l.hud;
+            self.text_fitted("Tessera", h.x, h.y + ty.t36, ty.t36, h.w, Weight::Bold, INK);
+            let soft = alpha(INK, 0.7);
+            let mut y = h.y + ty.t36 + ty.t24 * 1.6;
+            for line in [
+                "A mosaic puzzle",
+                "",
+                "Esc  Pause",
+                "M  Sound",
+                "N  Music",
+                "F  Motion",
+                "Q  Quit",
+            ] {
+                self.text_fitted(line, h.x, y, ty.t12 * 1.1, h.w, Weight::Regular, soft);
+                y += ty.t12 * 1.5;
+            }
+        }
+    }
+}
+
+/// Seconds after the end before the results card comes in.
+pub const RESULTS_DELAY: f32 = 0.6;
+/// Seconds between title tiles being laid.
+const TITLE_STEP: f32 = 0.14;
+/// Seconds until the title is fully laid and the prompt comes in.
+pub const TITLE_LAND: f32 = TITLE_STEP * 6.0 + 0.3;
+
+fn format_time(seconds: f32) -> String {
+    let s = seconds.max(0.0) as u32;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// What the screens need to know besides the game.
+pub struct View {
+    /// Seconds into the title screen, while it shows.
+    pub title: Option<f32>,
+    pub muted: bool,
+    pub music: bool,
+    pub reduced: bool,
+    /// Playing with a finger: no key hints, taps instead of clicks.
+    pub touch: bool,
+    /// The smallest a button may be, in pixels (48 dp on a phone).
+    pub button_h: f32,
+    /// The saved best when this game began, to tell when it was beaten.
+    pub best_before: u32,
 }
 
 /// One glazed tessera, its corners nudged a little by `seed` so no two are quite alike: a

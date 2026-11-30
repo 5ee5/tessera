@@ -7,7 +7,7 @@ mod fx;
 mod input;
 mod layout;
 mod music;
-// Touch, Android's density and its Back button come in Stage 13.
+// Touch and Android's Back button come in Stage 13.
 #[allow(dead_code)]
 mod platform;
 mod render;
@@ -17,9 +17,9 @@ mod synth;
 use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
 
-use crate::core::{Action, Event, Game};
+use crate::core::{Action, Event, Game, Phase};
 use crate::input::Controls;
-use crate::layout::Layout;
+use crate::layout::{Button, Layout};
 use crate::save::Save;
 
 /// Alegreya Sans, under the SIL Open Font License (see assets/fonts/README.md).
@@ -75,6 +75,11 @@ async fn main() {
     let mut audio = audio::Audio::load(save.muted, save.music).await;
     let mut game = Game::new(dev::Shot::seed().unwrap_or_else(time_seed), save.best);
     let mut controls = Controls::new();
+    // The title screen's clock; `None` once a game is under way.
+    let mut title: Option<f32> = Some(0.0);
+    // The best when this game began, so the results can say when it was beaten.
+    let mut best_before = save.best;
+    let button_h = 48.0 * platform::touch_px_per_dp();
 
     // Let us save when the window is closed.
     prevent_quit();
@@ -89,54 +94,114 @@ async fn main() {
             break;
         }
 
-        if keys.mute {
+        // Settings, from keys anywhere or the pause screen's buttons.
+        let tapped = |b: Button| {
+            game.is_paused()
+                && layout
+                    .pause_buttons(button_h)
+                    .iter()
+                    .any(|&(x, r)| x == b && controls.clicked_in(r))
+        };
+        let (sound, music, motion) = (
+            keys.mute || tapped(Button::Sound),
+            keys.music || tapped(Button::Music),
+            keys.motion || tapped(Button::Motion),
+        );
+        if sound {
             audio.muted = !audio.muted;
             save.muted = audio.muted;
-            let _ = save.store();
         }
-        if keys.music {
+        if music {
             audio.music_on = !audio.music_on;
             save.music = audio.music_on;
-            let _ = save.store();
         }
-        if keys.motion {
+        if motion {
             save.reduced_motion = !save.reduced_motion;
             fx.set_reduced(save.reduced_motion);
+        }
+        if sound || music || motion {
             let _ = save.store();
         }
 
-        let live = !game.is_paused() && !game.is_over();
-        let (actions, hand) = controls.drag(&layout, &game, live);
-        for a in actions {
-            game.apply(a);
-        }
-        for h in hand {
-            audio.hand(&h);
-            if let input::Hand::Returned { slot, from } = h {
-                fx.glide(slot, from);
+        if let Some(t) = title.as_mut() {
+            *t += dt;
+            // The click that starts is consumed here; play begins next frame.
+            controls.drag(&layout, &game, false);
+            if *t > 0.3 && (keys.start || controls.clicked()) {
+                title = None;
+                audio.play(synth::Sfx::Start, 0.6);
             }
+            audio.update_music(dt, music::TITLE_MIX);
+        } else {
+            let live = !game.is_paused() && !game.is_over();
+            let (actions, hand) = controls.drag(&layout, &game, live);
+            for a in actions {
+                game.apply(a);
+            }
+            for h in hand {
+                audio.hand(&h);
+                if let input::Hand::Returned { slot, from } = h {
+                    fx.glide(slot, from);
+                }
+            }
+            let paused = game.is_paused();
+            let clicked = |b: Button| {
+                layout
+                    .pause_buttons(button_h)
+                    .iter()
+                    .any(|&(x, r)| x == b && controls.clicked_in(r))
+            };
+            if !game.is_over() && (keys.pause || controls.clicked_in(layout.pause))
+                || paused && clicked(Button::Resume)
+            {
+                game.apply(Action::TogglePause);
+            }
+            if paused && (keys.restart || clicked(Button::Restart)) {
+                game.apply(Action::Restart);
+            }
+            if let Phase::Over(t) = game.phase {
+                let again = (t >= render::RESULTS_DELAY
+                    && controls.clicked_in(layout.results_button(button_h)))
+                    || keys.restart
+                    || keys.start;
+                if again {
+                    game.apply(Action::Restart);
+                } else if keys.pause {
+                    // Esc from the results goes back to the title, with a fresh game.
+                    game.apply(Action::Restart);
+                    title = Some(render::TITLE_LAND);
+                }
+            }
+            game.update(dt);
+            audio.update_music(dt, audio::Audio::game_mix(&game));
         }
-        if keys.pause || controls.clicked_in(layout.pause) {
-            game.apply(Action::TogglePause);
-        }
-        if keys.restart && (game.is_paused() || game.is_over()) {
-            game.apply(Action::Restart);
-        }
-        game.update(dt);
         for e in game.take_events() {
             if matches!(e, Event::GameOver | Event::Restarted) {
                 save_best(&mut save, &game);
+            }
+            if e == Event::Restarted {
+                best_before = save.best;
             }
             fx.handle(&e);
             audio.handle(&e);
         }
         fx.update(dt, &game);
-        audio.update_music(dt, audio::Audio::game_mix(&game));
 
         if let Some(s) = shot.as_mut() {
-            s.play(&mut game);
+            if s.play(&mut game) {
+                title = None;
+            }
         }
-        renderer.draw(&game, &fx, &layout, controls.held());
+        let view = render::View {
+            title,
+            muted: audio.muted,
+            music: audio.music_on,
+            reduced: fx.reduced,
+            touch: platform::is_touch_device(),
+            button_h,
+            best_before,
+        };
+        renderer.draw(&game, &fx, &layout, controls.held(), &view);
         if shot.as_mut().is_some_and(|s| s.after_frame()) {
             break;
         }

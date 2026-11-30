@@ -18,6 +18,16 @@ const TRAY_SPAN: f32 = 5.6;
 /// Tray pieces are at most this big next to the board's cells.
 const TRAY_SCALE: f32 = 0.6;
 
+/// The pause screen's buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Resume,
+    Restart,
+    Sound,
+    Music,
+    Motion,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     pub width: f32,
@@ -109,6 +119,52 @@ impl Layout {
         }
     }
 
+    /// How tall a button is: most of a cell, and never under `min_h` (48 dp on a phone).
+    fn button_h(&self, min_h: f32) -> f32 {
+        (self.cell * 0.8).max(min_h)
+    }
+
+    /// The pause screen's buttons under its heading: Resume and Restart stacked, then the
+    /// three settings toggles side by side.
+    pub fn pause_buttons(&self, min_h: f32) -> [(Button, Rect); 5] {
+        let h = self.button_h(min_h);
+        let gap = h * 0.25;
+        let w = self.board.w * 0.62;
+        let heading = self.cell * 1.1;
+        let total = heading + 3.0 * h + 2.0 * gap;
+        let top = self.board.y + (self.board.h - total) / 2.0 + heading;
+        let x = self.board.center().x - w / 2.0;
+        let row = |i: usize| top + i as f32 * (h + gap);
+        let wide = self.board.w * 0.86;
+        let tw = (wide - 2.0 * gap) / 3.0;
+        let tx = self.board.center().x - wide / 2.0;
+        let toggle = |i: usize| Rect::new(tx + i as f32 * (tw + gap), row(2), tw, h);
+        [
+            (Button::Resume, Rect::new(x, row(0), w, h)),
+            (Button::Restart, Rect::new(x, row(1), w, h)),
+            (Button::Sound, toggle(0)),
+            (Button::Music, toggle(1)),
+            (Button::Motion, toggle(2)),
+        ]
+    }
+
+    /// Where the pause screen's heading sits: its baseline.
+    pub fn pause_heading_y(&self, min_h: f32) -> f32 {
+        self.pause_buttons(min_h)[0].1.y - self.cell * 0.4
+    }
+
+    /// The results card's "New panel" button, at the foot of the bed.
+    pub fn results_button(&self, min_h: f32) -> Rect {
+        let h = self.button_h(min_h);
+        let w = self.board.w * 0.62;
+        Rect::new(
+            self.board.center().x - w / 2.0,
+            self.board.bottom() - self.cell * 0.35 - h,
+            w,
+            h,
+        )
+    }
+
     /// The top-left of board cell `(x, y)`.
     pub fn cell_pos(&self, x: f32, y: f32) -> Vec2 {
         vec2(self.board.x + x * self.cell, self.board.y + y * self.cell)
@@ -185,6 +241,31 @@ mod tests {
                     assert!(inside(l.slots[slot], r), "{w}×{h} slot {slot} {pw}×{ph}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn buttons_are_inside_the_bed_apart_and_tall_enough() {
+        for (w, h, min_h) in [
+            (1080.0, 2400.0, 126.0),
+            (720.0, 1280.0, 96.0),
+            (1000.0, 760.0, 48.0),
+            (640.0, 480.0, 48.0),
+        ] {
+            let l = Layout::new(w, h);
+            let buttons = l.pause_buttons(min_h);
+            let mut rects: Vec<Rect> = buttons.iter().map(|b| b.1).collect();
+            for (i, &r) in rects.iter().enumerate() {
+                assert!(inside(l.board, r), "{w}×{h}: {r:?}");
+                assert!(r.h >= min_h);
+                for &o in &rects[i + 1..] {
+                    assert!(!overlap(r, o));
+                }
+            }
+            assert!(l.pause_heading_y(min_h) > l.board.y);
+            let again = l.results_button(min_h);
+            assert!(inside(l.board, again) && again.h >= min_h);
+            rects.clear();
         }
     }
 

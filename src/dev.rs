@@ -1,7 +1,7 @@
 //! A development aid: `TESSERA_SCREENSHOT=shot.png` saves the window as a PNG after a moment
 //! and quits, so the look can be checked without a person at the screen.
 //! `TESSERA_SCREENSHOT=shot.png:12` first places 12 pieces, each at the spot that clears the
-//! most, and `shot.png:12:5` takes the shot 5 frames after the last one (40 by default), `TESSERA_SEED` fixes the seed, and `TESSERA_WINDOW=540x1100` sets the window size.
+//! most, `TESSERA_PAUSED=1` pauses, and `shot.png:12:5` takes the shot 5 frames after the last one (40 by default), `TESSERA_SEED` fixes the seed, and `TESSERA_WINDOW=540x1100` sets the window size.
 
 use macroquad::prelude::get_screen_data;
 
@@ -45,8 +45,9 @@ impl Shot {
         std::env::var("TESSERA_SEED").ok()?.parse().ok()
     }
 
-    /// Plays all but the last move at once, then the last on its own.
-    pub fn play(&mut self, game: &mut Game) {
+    /// Plays all but the last move at once, then the last on its own. Returns whether the
+    /// title screen should be skipped (when there are moves to show).
+    pub fn play(&mut self, game: &mut Game) -> bool {
         self.frame += 1;
         if self.frame == 1 {
             for _ in 1..self.moves {
@@ -55,6 +56,10 @@ impl Shot {
         } else if self.frame == SETTLE && self.moves > 0 {
             place_one(game);
         }
+        if std::env::var_os("TESSERA_PAUSED").is_some() && self.frame == 2 {
+            game.toggle_pause();
+        }
+        self.moves > 0
     }
 
     /// Call after drawing. Returns true once the shot is saved and the game should quit.

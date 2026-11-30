@@ -74,6 +74,11 @@ impl Controls {
             .is_some_and(|(a, b)| r.contains(a) && r.contains(b))
     }
 
+    /// A click anywhere.
+    pub fn clicked(&self) -> bool {
+        self.click.is_some()
+    }
+
     /// Runs this frame's pointer events: picks up, carries and drops pieces. Returns the
     /// placements for the game to make, and what happened to the piece in hand. While
     /// `live` is false (paused or over), pieces can't be picked up and a carried one goes

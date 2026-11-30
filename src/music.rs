@@ -55,6 +55,9 @@ pub fn target_mix(score: u32, streak: u32, paused: bool, over: bool) -> [f32; 4]
     mix
 }
 
+/// The title screen's mix: the guitar and marimba alone.
+pub const TITLE_MIX: [f32; 4] = [1.0, 1.0, 0.0, 0.0];
+
 // ---------- harmony and melody ----------
 
 /// A chord: its root as a pitch in semitones from A4, its intervals, and the bass note's
