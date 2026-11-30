@@ -1,7 +1,7 @@
 //! The rules: a tray of three pieces, placing them on the board, clearing, scoring, dealing
 //! again when the tray is empty, and ending when nothing left in the tray fits.
 
-use super::board::{Board, Lines};
+use super::board::{Board, Lines, SIZE};
 use super::deal::{self, Method};
 use super::rng::Rng;
 use super::score::{self, Award};
@@ -47,6 +47,8 @@ pub enum Event {
         streak: u32,
         /// The line bonus with the combo applied.
         bonus: u32,
+        /// The glaze of every cell by index `y * 8 + x`; the cleared ones are what was cleared.
+        glazes: [u8; SIZE * SIZE],
     },
     /// The streak was broken by a placement that cleared nothing.
     StreakEnded(u32),
@@ -199,6 +201,7 @@ impl Game {
                 lines,
                 streak,
                 bonus,
+                glazes: self.board.last_glazes(),
             });
         } else if before > 0 {
             self.events.push(Event::StreakEnded(before));
@@ -230,7 +233,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::board::{positions, SIZE};
+    use crate::core::board::positions;
 
     /// Places the piece in the first playable slot at its first spot, preferring a spot
     /// that clears.
@@ -324,14 +327,18 @@ mod tests {
         assert_eq!(g.stats.best_streak, 2);
         assert_eq!(g.stats.lines, 2);
         let events = g.take_events();
-        assert!(events.contains(&Event::Cleared {
-            lines: Lines {
-                rows: 0b10,
-                cols: 0
-            },
-            streak: 2,
-            bonus: 20
-        }));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::Cleared {
+                lines: Lines {
+                    rows: 0b10,
+                    cols: 0
+                },
+                streak: 2,
+                bonus: 20,
+                ..
+            }
+        )));
         assert!(events.contains(&Event::StreakEnded(2)));
     }
 

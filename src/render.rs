@@ -5,6 +5,7 @@ use macroquad::prelude::*;
 
 use crate::core::shape::GLAZES as GLAZE_COUNT;
 use crate::core::{Game, Lines, Phase, Shape, SIZE, TRAY};
+use crate::fx::{ease_out, Fx};
 use crate::input::{snap, Held};
 use crate::layout::Layout;
 
@@ -187,7 +188,7 @@ impl Renderer {
         self.text(s, cx - width / 2.0, y, size, w, color);
     }
 
-    pub fn draw(&self, game: &Game, l: &Layout, held: Option<&Held>) {
+    pub fn draw(&self, game: &Game, fx: &Fx, l: &Layout, held: Option<&Held>) {
         clear_background(PLASTER);
         self.draw_frame(l);
         let landing = held.and_then(|h| {
@@ -196,12 +197,14 @@ impl Renderer {
             Some((s, x, y, game.board.would_clear(s, x, y)?))
         });
         let clearing = landing.map_or(Lines::default(), |(.., lines)| lines);
-        self.draw_bed(game, l, clearing);
+        self.draw_bed(game, fx, l, clearing);
+        self.draw_lifting(fx, l);
         if let Some((s, x, y, _)) = landing {
             self.draw_ghost(s, l.cell_pos(x as f32, y as f32), l.cell);
         }
-        self.draw_tray(game, l, held.map(|h| h.slot));
-        self.draw_hud(game, l);
+        self.draw_tray(game, fx, l, held.map(|h| h.slot));
+        self.draw_popups(fx, l);
+        self.draw_hud(game, fx, l);
         self.draw_pause_button(l.pause, game.is_paused());
         if let Some(h) = held {
             if let Some(s) = game.shape(h.slot) {
@@ -247,7 +250,7 @@ impl Renderer {
         draw_rectangle(b.x - pad, b.y - pad, b.w + 2.0 * pad, b.h + 2.0 * pad, BED);
     }
 
-    fn draw_bed(&self, game: &Game, l: &Layout, clearing: Lines) {
+    fn draw_bed(&self, game: &Game, fx: &Fx, l: &Layout, clearing: Lines) {
         let lit = clearing.mask();
         for y in 0..SIZE {
             for x in 0..SIZE {
@@ -260,7 +263,15 @@ impl Renderer {
                         } else {
                             glaze(g)
                         };
-                        tessera(p, l.cell, c, (x as i32, y as i32), 1.0);
+                        let k = fx.settle_scale(x, y);
+                        let grow = l.cell * (k - 1.0) / 2.0;
+                        tessera(
+                            p - Vec2::splat(grow),
+                            l.cell * k,
+                            c,
+                            (x as i32, y as i32),
+                            1.0,
+                        );
                     }
                     None => self.socket(p, l.cell, on),
                 }
@@ -316,7 +327,7 @@ impl Renderer {
         }
     }
 
-    fn draw_tray(&self, game: &Game, l: &Layout, carried: Option<usize>) {
+    fn draw_tray(&self, game: &Game, fx: &Fx, l: &Layout, carried: Option<usize>) {
         for slot in 0..TRAY {
             let r = l.slots[slot];
             // Where loose tesserae wait: marked out on the plaster with guide ticks.
@@ -337,10 +348,17 @@ impl Renderer {
                 continue;
             }
             let Some(s) = game.shape(slot) else { continue };
-            let o = l.tray_origin(slot, s.width, s.height);
+            let mut o = l.tray_origin(slot, s.width, s.height);
+            let mut cell = l.tray_cell;
+            // Gliding back from where it was dropped, shrinking to tray size.
+            if let Some(g) = fx.glide_to(slot) {
+                let t = g.progress();
+                o = g.from.lerp(o, t);
+                cell = l.cell + (l.tray_cell - l.cell) * t;
+            }
             let fits = game.playable(slot);
             for (dx, dy) in s.offsets() {
-                let p = o + vec2(dx as f32, dy as f32) * l.tray_cell;
+                let p = o + vec2(dx as f32, dy as f32) * cell;
                 let c = if fits {
                     glaze(s.glaze)
                 } else {
@@ -348,7 +366,7 @@ impl Renderer {
                 };
                 tessera(
                     p,
-                    l.tray_cell,
+                    cell,
                     c,
                     (dx as i32 + 40, dy as i32 + slot as i32 * 7),
                     if fits { 1.0 } else { 0.55 },
@@ -382,10 +400,50 @@ impl Renderer {
         }
     }
 
-    fn draw_hud(&self, game: &Game, l: &Layout) {
+    /// Cleared tiles: a chalk flash, then each rises, grows a little and fades.
+    fn draw_lifting(&self, fx: &Fx, l: &Layout) {
+        for t in &fx.lifting {
+            let p = l.cell_pos(t.x as f32, t.y as f32);
+            let k = t.progress();
+            let rise = ease_out(k) * l.cell * 0.7;
+            let grow = 1.0 + 0.15 * k;
+            let flash = if t.age < 0.0 {
+                0.45
+            } else {
+                0.45 * (1.0 - k * 3.0).max(0.0)
+            };
+            let c = mix(glaze(t.glaze), CHALK, flash);
+            let size = l.cell * grow;
+            let at = p - vec2((size - l.cell) / 2.0, rise + (size - l.cell) / 2.0);
+            tessera(at, size, c, (t.x as i32, t.y as i32), 1.0 - k * k);
+        }
+    }
+
+    fn draw_popups(&self, fx: &Fx, l: &Layout) {
+        let ty = Type::of(l);
+        for p in &fx.popups {
+            let at = l.cell_pos(p.at.x, p.at.y - p.rise(fx.reduced));
+            let size = if p.big { ty.t36 } else { ty.t24 };
+            let a = p.opacity();
+            for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                let o = size * 0.05;
+                self.text_centered(
+                    &p.text,
+                    at.x + dx * o,
+                    at.y + dy * o,
+                    size,
+                    Weight::Bold,
+                    alpha(BED, 0.8 * a),
+                );
+            }
+            self.text_centered(&p.text, at.x, at.y, size, Weight::Bold, alpha(CHALK, a));
+        }
+    }
+
+    fn draw_hud(&self, game: &Game, fx: &Fx, l: &Layout) {
         let ty = Type::of(l);
         let h = l.hud;
-        let score = group_digits(game.score);
+        let score = group_digits(fx.score());
         let best = format!("Best {}", group_digits(game.best));
         if l.tall {
             // A bar over the board: score on the left, best under it, combo beside.

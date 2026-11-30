@@ -127,6 +127,12 @@ impl Board {
         self.filled(x, y).then(|| self.glaze[y * SIZE + x])
     }
 
+    /// The glaze every cell was last laid in, filled or not, by index `y * 8 + x`. Right after
+    /// a clear, the cleared cells still hold theirs, so they can be drawn lifting off.
+    pub fn last_glazes(&self) -> [u8; SIZE * SIZE] {
+        self.glaze
+    }
+
     /// The cells `shape` would cover at `(x, y)`, if it fits there. `x` and `y` may be off
     /// the board (negative or too big), which never fits.
     pub fn fit(&self, shape: &Shape, x: i32, y: i32) -> Option<u64> {
