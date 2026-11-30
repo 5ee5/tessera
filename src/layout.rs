@@ -68,8 +68,8 @@ impl Layout {
     }
 
     fn wide(w: f32, h: f32) -> Self {
-        let m = w.min(h) * 0.05;
-        let side = (h - 2.0 * m).min(w * 0.56);
+        let m = w.min(h) * 0.04;
+        let side = (h - 2.0 * m).min(w * 0.52);
         let col = ((w - side - 4.0 * m) / 2.0).min(side * 0.55);
         let total = col + m + side + m + col;
         let left = (w - total) / 2.0;

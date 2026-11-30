@@ -48,10 +48,10 @@ fn time_seed() -> u64 {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    let fonts = render::Fonts {
+    let renderer = render::Renderer::new(render::Fonts {
         bold: load_ttf_font_from_bytes(BOLD_FONT).ok(),
         regular: load_ttf_font_from_bytes(REGULAR_FONT).ok(),
-    };
+    });
     let mut save = Save::load(Save::new(platform::reduced_motion_default()));
     let mut shot = dev::Shot::from_env();
     let mut game = Game::new(dev::Shot::seed().unwrap_or_else(time_seed), save.best);
@@ -97,7 +97,7 @@ async fn main() {
         if let Some(s) = shot.as_mut() {
             s.play(&mut game);
         }
-        render::draw(&fonts, &game, &layout, controls.held());
+        renderer.draw(&game, &layout, controls.held());
         if shot.as_mut().is_some_and(|s| s.after_frame()) {
             break;
         }
