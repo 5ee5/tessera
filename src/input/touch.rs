@@ -10,9 +10,9 @@ use macroquad::math::Vec2;
 
 use super::Pointer;
 
-/// How far above the fingertip a carried piece is drawn, in dp (about 1/160 inch): a
-/// little more than a fingertip is wide.
-pub const LIFT_DP: f32 = 64.0;
+/// How far above the fingertip a carried piece is drawn, in dp (about 1/160 inch): well
+/// clear of the finger, so the piece floats where you can see it and where it will land.
+pub const LIFT_DP: f32 = 96.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
