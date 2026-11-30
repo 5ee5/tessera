@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Tessera
+GenericName=Block-placement puzzle
+Comment=Lay glazed tiles on a mosaic bed and set full rows and columns
+# install.sh replaces this with the full path to the installed game.
+Exec=tessera
+Icon=tessera
+Terminal=false
+Categories=Game;BlocksGame;LogicGame;
+Keywords=blocks;puzzle;mosaic;tiles;
+StartupWMClass=tessera
