@@ -7,8 +7,6 @@ mod fx;
 mod input;
 mod layout;
 mod music;
-// Touch and Android's Back button come in Stage 13.
-#[allow(dead_code)]
 mod platform;
 mod render;
 mod save;
@@ -88,8 +86,11 @@ async fn main() {
         let dt = get_frame_time().min(0.05);
         let layout = Layout::new(screen_width(), screen_height());
         controls.poll();
-        let keys = controls.keys();
-        if keys.quit || is_quit_requested() {
+        let mut keys = controls.keys();
+        // Android's Back leaves from the title screen; in a game it does what Esc does.
+        let back_out = title.is_some() && keys.back && platform::leave();
+        keys.pause |= keys.back;
+        if keys.quit || is_quit_requested() || back_out {
             save_best(&mut save, &game);
             break;
         }
@@ -151,8 +152,11 @@ async fn main() {
                     .iter()
                     .any(|&(x, r)| x == b && controls.clicked_in(r))
             };
+            // Switched away from mid-game: be paused on the way back.
+            let away = controls.went_away() && !paused && !game.is_over();
             if !game.is_over() && (keys.pause || controls.clicked_in(layout.pause))
                 || paused && clicked(Button::Resume)
+                || away
             {
                 game.apply(Action::TogglePause);
             }

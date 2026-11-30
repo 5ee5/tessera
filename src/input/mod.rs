@@ -1,15 +1,21 @@
-//! Player input. The mouse (`mouse.rs`) is a pointer, and `drag.rs` turns pointer presses,
-//! moves and releases into picking up, carrying and dropping pieces. `keyboard.rs` has the
-//! shortcuts. `Controls` brings them together, so the screens don't care which was used.
+//! Player input. The mouse (`mouse.rs`) on desktop and one finger (`touch.rs`) on a phone
+//! are both a pointer, and `drag.rs` turns pointer presses, moves and releases into picking
+//! up, carrying and dropping pieces. `keyboard.rs` has the shortcuts. `Controls` brings them
+//! together, so the screens don't care which was used.
 
 mod drag;
 mod keyboard;
 mod mouse;
+mod touch;
 
+use macroquad::input::utils::{register_input_subscriber, repeat_all_miniquad_input};
 use macroquad::math::{Rect, Vec2};
+use macroquad::miniquad::{EventHandler, TouchPhase};
+use macroquad::prelude::vec2;
 
 use crate::core::{Action, Game, TRAY};
 use crate::layout::Layout;
+use crate::platform;
 
 pub use drag::{snap, Held};
 pub use keyboard::Keys;
@@ -20,6 +26,45 @@ pub enum Pointer {
     Down(Vec2),
     Move(Vec2),
     Up(Vec2),
+    /// The pointer went away (the app was switched from mid-touch).
+    Cancel,
+}
+
+/// Every touch event since the last frame, in order. macroquad's `touches()` keeps only
+/// each finger's latest state, so a finger that lands and lifts within one frame would be
+/// missed. Also notes when the app went into the background.
+#[derive(Default)]
+struct TouchLog {
+    events: Vec<(u64, touch::Phase, Vec2)>,
+    minimized: bool,
+}
+
+impl EventHandler for TouchLog {
+    fn update(&mut self) {}
+    fn draw(&mut self) {}
+
+    fn window_minimized_event(&mut self) {
+        self.minimized = true;
+    }
+
+    fn touch_event(&mut self, phase: TouchPhase, id: u64, x: f32, y: f32) {
+        let phase = match phase {
+            TouchPhase::Started => touch::Phase::Started,
+            TouchPhase::Moved => touch::Phase::Moved,
+            TouchPhase::Ended => touch::Phase::Ended,
+            TouchPhase::Cancelled => touch::Phase::Cancelled,
+        };
+        self.events.push((id, phase, vec2(x, y)));
+    }
+}
+
+/// Touch input, on touch devices only.
+struct Fingers {
+    touch: touch::Touch,
+    /// macroquad's id for replaying input events to us: events queue for every subscriber
+    /// until it reads them.
+    subscriber: usize,
+    log: TouchLog,
 }
 
 /// What happened to the piece in hand.
@@ -33,9 +78,12 @@ pub enum Hand {
     Returned { slot: usize, from: Vec2 },
 }
 
-#[derive(Default)]
 pub struct Controls {
     mouse: mouse::Mouse,
+    fingers: Option<Fingers>,
+    /// How far above the pointer a carried piece is drawn: 0 for the mouse.
+    lift: f32,
+    went_away: bool,
     keys: Keys,
     events: Vec<Pointer>,
     /// Where the pointer went down, while it's down.
@@ -48,15 +96,56 @@ pub struct Controls {
 
 impl Controls {
     pub fn new() -> Self {
-        Self::default()
+        let touch = platform::is_touch_device();
+        Self {
+            mouse: mouse::Mouse::default(),
+            fingers: touch.then(|| Fingers {
+                touch: touch::Touch::default(),
+                subscriber: register_input_subscriber(),
+                log: TouchLog::default(),
+            }),
+            lift: if touch {
+                touch::Touch::lift(platform::touch_px_per_dp())
+            } else {
+                0.0
+            },
+            went_away: false,
+            keys: Keys::default(),
+            events: Vec::new(),
+            press: None,
+            click: None,
+            held: None,
+        }
     }
 
     /// Reads this frame's input. Call once a frame, before asking anything else.
     pub fn poll(&mut self) {
         self.keys = keyboard::poll();
         self.click = None;
+        self.went_away = false;
         self.events.clear();
-        self.mouse.poll(&mut self.events);
+        // On a touch screen, touches are the pointer; the mouse macroquad makes up from
+        // them would only repeat them.
+        let Some(f) = self.fingers.as_mut() else {
+            self.mouse.poll(&mut self.events);
+            return;
+        };
+        repeat_all_miniquad_input(&mut f.log, f.subscriber);
+        if std::mem::take(&mut f.log.minimized) {
+            // Android stopped us: drop the touch in progress; the game should pause.
+            self.went_away = true;
+            f.log.events.clear();
+            f.touch.reset(&mut self.events);
+            return;
+        }
+        for (id, phase, at) in f.log.events.drain(..) {
+            f.touch.feed(id, phase, at, &mut self.events);
+        }
+    }
+
+    /// Whether the app was switched away from since the last frame (touch devices only).
+    pub fn went_away(&self) -> bool {
+        self.went_away
     }
 
     pub fn keys(&self) -> Keys {
@@ -100,7 +189,7 @@ impl Controls {
                 Pointer::Down(at) => {
                     self.press = Some(at);
                     if live && self.held.is_none() {
-                        self.held = drag::pick(layout, tray, at, 0.0);
+                        self.held = drag::pick(layout, tray, at, self.lift);
                         if let Some(h) = &self.held {
                             drops.push(Hand::Picked { slot: h.slot });
                         }
@@ -130,6 +219,15 @@ impl Controls {
                             }
                         }
                         None => self.click = press.map(|p| (p, at)),
+                    }
+                }
+                Pointer::Cancel => {
+                    self.press = None;
+                    if let Some(h) = self.held.take() {
+                        drops.push(Hand::Returned {
+                            slot: h.slot,
+                            from: h.origin(),
+                        });
                     }
                 }
             }

@@ -12,6 +12,8 @@ pub struct Keys {
     pub motion: bool,
     pub start: bool,
     pub quit: bool,
+    /// Android's Back button.
+    pub back: bool,
 }
 
 pub fn poll() -> Keys {
@@ -24,5 +26,6 @@ pub fn poll() -> Keys {
         motion: any(&[KeyCode::F]),
         start: any(&[KeyCode::Enter, KeyCode::KpEnter, KeyCode::Space]),
         quit: any(&[KeyCode::Q]),
+        back: any(&[KeyCode::Back]),
     }
 }
