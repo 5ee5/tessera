@@ -110,7 +110,12 @@ impl Audio {
 
     /// The mix for a game under way.
     pub fn game_mix(game: &Game) -> [f32; 4] {
-        music::target_mix(game.score, game.streak, game.is_paused(), game.is_over())
+        music::target_mix(
+            game.score,
+            game.combo.streak,
+            game.is_paused(),
+            game.is_over(),
+        )
     }
 
     fn play_sound(&self, s: &Sound, volume: f32) {
@@ -149,8 +154,19 @@ impl Audio {
         match *event {
             Event::Placed { .. } => self.play(Sfx::Place, 0.8),
             Event::Rejected { .. } => self.play(Sfx::Reject, 0.7),
-            Event::Cleared { lines, streak, .. } => {
-                self.play(Sfx::clear(lines.count()), 0.85);
+            Event::Cleared {
+                lines,
+                streak,
+                clean,
+                ..
+            } => {
+                // A clean bed rings the biggest chime, whatever the lines.
+                let chime = if clean {
+                    Sfx::ClearBig
+                } else {
+                    Sfx::clear(lines.count())
+                };
+                self.play(chime, 0.85);
                 if streak > 1 {
                     let i = (streak as usize - 2).min(self.combo.len().saturating_sub(1));
                     if let Some(s) = self.combo.get(i) {

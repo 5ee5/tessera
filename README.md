@@ -17,7 +17,11 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
 - **Scoring:**
   - 1 point per tile laid.
   - A line bonus of 10 × n(n+1)/2 for n lines at once: 10, 30, 60, 100…
-  - A combo: the line bonus is multiplied by the number of clearing placements in a row.
+  - A cross bonus of 20 for each place a cleared row meets a cleared column.
+  - A clean-bed bonus of 300 when a clear leaves the bed empty.
+  - A combo: the bonuses are multiplied by the number of clearing placements in the streak,
+    up to ×8. The streak survives two placements in a row that clear nothing and ends on the
+    third; dots beside the combo show how many misses it has left.
 - **The look:** a mosaic studio, all drawn in code with no image files (design notes in
   [docs/DESIGN.md](docs/DESIGN.md)).
   - The board is a bed of dark grout framed by small tiles.

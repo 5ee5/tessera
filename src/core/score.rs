@@ -3,16 +3,66 @@
 //! - 1 point per cell placed.
 //! - A line bonus for clearing `n` rows and columns at once: `10 × n(n+1)/2`, so 10, 30,
 //!   60, 100… Clearing more at once is worth more than clearing the same lines one by one.
-//! - A combo: the streak counts consecutive placements that cleared something, and the
-//!   line bonus is multiplied by it (×1 for the first, ×2 for the next, …). A placement
-//!   that clears nothing ends the streak.
+//! - A cross bonus of 20 for every place a cleared row crosses a cleared column: lines that
+//!   run both ways are harder to set up than lines that run one way.
+//! - A clean-bed bonus of 300 when a clear leaves the bed empty.
+//! - A combo: the streak counts clearing placements, and the bonuses above are multiplied
+//!   by it (×1 for the first, ×2 for the next, …), up to ×8. The streak forgives: it
+//!   survives two placements in a row that clear nothing and ends on the third.
 
 pub const POINTS_PER_CELL: u32 = 1;
 pub const LINE_POINTS: u32 = 10;
+pub const CROSS_POINTS: u32 = 20;
+pub const CLEAN_POINTS: u32 = 300;
+/// The highest the combo multiplies.
+pub const MAX_MULTIPLIER: u32 = 8;
+/// Placements in a row that may clear nothing without ending the streak.
+pub const GRACE: u32 = 2;
 
 /// The bonus for clearing `lines` rows and columns in one placement, before the combo.
 pub fn line_bonus(lines: u32) -> u32 {
     LINE_POINTS * lines * (lines + 1) / 2
+}
+
+/// The combo multiplier for a streak.
+pub fn multiplier(streak: u32) -> u32 {
+    streak.min(MAX_MULTIPLIER)
+}
+
+/// What one placement cleared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Clear {
+    pub rows: u32,
+    pub cols: u32,
+    /// Whether the bed is empty after it.
+    pub clean: bool,
+}
+
+impl Clear {
+    pub fn lines(self) -> u32 {
+        self.rows + self.cols
+    }
+
+    /// Where cleared rows cross cleared columns.
+    pub fn crossings(self) -> u32 {
+        self.rows * self.cols
+    }
+}
+
+/// The combo state between placements.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Combo {
+    /// Clearing placements since the streak began (0 if there is none).
+    pub streak: u32,
+    /// Placements in a row since the last clear, while a streak is going.
+    pub misses: u32,
+}
+
+impl Combo {
+    /// Misses left before the streak ends.
+    pub fn grace_left(self) -> u32 {
+        GRACE - self.misses.min(GRACE)
+    }
 }
 
 /// What one placement scores.
@@ -20,10 +70,10 @@ pub fn line_bonus(lines: u32) -> u32 {
 pub struct Award {
     /// Points for the cells placed.
     pub cells: u32,
-    /// The line bonus with the combo applied.
+    /// The line, cross and clean-bed bonuses with the combo applied.
     pub bonus: u32,
-    /// The streak after this placement (0 if it cleared nothing).
-    pub streak: u32,
+    /// The combo after this placement.
+    pub combo: Combo,
 }
 
 impl Award {
@@ -32,20 +82,52 @@ impl Award {
     }
 }
 
-/// Scores a placement of `cells` cells that cleared `lines` lines, with `streak` clearing
-/// placements in a row before it.
-pub fn award(cells: u32, lines: u32, streak: u32) -> Award {
-    let streak = if lines > 0 { streak + 1 } else { 0 };
+/// Scores a placement of `cells` cells that cleared `clear`, with the combo `combo` before it.
+pub fn award(cells: u32, clear: Clear, combo: Combo) -> Award {
+    let cells = cells * POINTS_PER_CELL;
+    if clear.lines() == 0 {
+        let combo = if combo.streak > 0 && combo.misses < GRACE {
+            Combo {
+                streak: combo.streak,
+                misses: combo.misses + 1,
+            }
+        } else {
+            Combo::default()
+        };
+        return Award {
+            cells,
+            bonus: 0,
+            combo,
+        };
+    }
+    let streak = combo.streak + 1;
+    let base = line_bonus(clear.lines())
+        + CROSS_POINTS * clear.crossings()
+        + if clear.clean { CLEAN_POINTS } else { 0 };
     Award {
-        cells: cells * POINTS_PER_CELL,
-        bonus: line_bonus(lines) * streak,
-        streak,
+        cells,
+        bonus: base * multiplier(streak),
+        combo: Combo { streak, misses: 0 },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rows(n: u32) -> Clear {
+        Clear {
+            rows: n,
+            ..Clear::default()
+        }
+    }
+
+    fn streak(n: u32) -> Combo {
+        Combo {
+            streak: n,
+            misses: 0,
+        }
+    }
 
     #[test]
     fn the_line_bonus_grows_with_lines_at_once() {
@@ -58,24 +140,66 @@ mod tests {
     }
 
     #[test]
-    fn a_placement_that_clears_nothing_scores_its_cells_and_ends_the_streak() {
-        assert_eq!(
-            award(4, 0, 3),
-            Award {
-                cells: 4,
-                bonus: 0,
-                streak: 0
-            }
-        );
+    fn a_placement_that_clears_nothing_scores_its_cells_and_starts_no_streak() {
+        let a = award(4, Clear::default(), Combo::default());
+        assert_eq!((a.cells, a.bonus, a.combo), (4, 0, Combo::default()));
     }
 
     #[test]
-    fn the_combo_multiplies_the_line_bonus() {
-        let first = award(3, 1, 0);
-        assert_eq!((first.streak, first.bonus, first.total()), (1, 10, 13));
-        let second = award(2, 2, first.streak);
-        assert_eq!((second.streak, second.bonus, second.total()), (2, 60, 62));
-        let third = award(1, 1, second.streak);
-        assert_eq!((third.streak, third.bonus), (3, 30));
+    fn the_combo_multiplies_the_bonus() {
+        let first = award(3, rows(1), Combo::default());
+        assert_eq!(
+            (first.combo.streak, first.bonus, first.total()),
+            (1, 10, 13)
+        );
+        let second = award(2, rows(2), first.combo);
+        assert_eq!(
+            (second.combo.streak, second.bonus, second.total()),
+            (2, 60, 62)
+        );
+        let third = award(1, rows(1), second.combo);
+        assert_eq!((third.combo.streak, third.bonus), (3, 30));
+    }
+
+    #[test]
+    fn the_streak_survives_two_misses_and_ends_on_the_third() {
+        let mut c = streak(3);
+        for left in [1, 0] {
+            c = award(2, Clear::default(), c).combo;
+            assert_eq!((c.streak, c.grace_left()), (3, left));
+        }
+        // A clear restores the grace and keeps counting.
+        let back = award(1, rows(1), c);
+        assert_eq!((back.combo, back.bonus), (streak(4), 40));
+        // Three misses in a row end it.
+        for _ in 0..3 {
+            c = award(2, Clear::default(), c).combo;
+        }
+        assert_eq!(c, Combo::default());
+    }
+
+    #[test]
+    fn the_multiplier_stops_at_eight() {
+        assert_eq!(award(1, rows(1), streak(7)).bonus, 80);
+        assert_eq!(award(1, rows(1), streak(20)).bonus, 80);
+        assert_eq!(award(1, rows(1), streak(20)).combo.streak, 21);
+    }
+
+    #[test]
+    fn crossing_lines_and_a_clean_bed_add_to_the_bonus() {
+        let cross = Clear {
+            rows: 2,
+            cols: 1,
+            clean: false,
+        };
+        // Three lines (60) and two crossings (40).
+        assert_eq!(award(5, cross, Combo::default()).bonus, 100);
+        let clean = Clear {
+            rows: 1,
+            cols: 0,
+            clean: true,
+        };
+        assert_eq!(award(5, clean, Combo::default()).bonus, 310);
+        assert_eq!(award(5, clean, streak(1)).bonus, 620);
     }
 }

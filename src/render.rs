@@ -4,7 +4,7 @@
 use macroquad::prelude::*;
 
 use crate::core::shape::GLAZES as GLAZE_COUNT;
-use crate::core::{Game, Lines, Phase, Shape, SIZE, TRAY};
+use crate::core::{score, Game, Lines, Phase, Shape, SIZE, TRAY};
 use crate::fx::{ease_out, Fx};
 use crate::input::{snap, Held};
 use crate::layout::{Button, Layout};
@@ -456,16 +456,10 @@ impl Renderer {
             let y = h.y + h.h * 0.5;
             let w = self.text(&score, h.x, y, ty.t36, Weight::Bold, INK);
             self.text(&best, h.x, y + ty.t18 * 1.1, ty.t18, Weight::Regular, INK);
-            if game.streak > 1 {
+            if game.combo.streak > 1 {
                 let x = h.x + w + ty.t24;
-                self.text(
-                    &format!("Combo ×{}", game.streak),
-                    x,
-                    y,
-                    ty.t24,
-                    Weight::Bold,
-                    INK,
-                );
+                let w = self.text(&combo_label(game), x, y, ty.t24, Weight::Bold, INK);
+                self.draw_grace(game, x + w + ty.t12 * 0.8, y, ty.t24);
             }
         } else {
             let fit = |text: &str, y: f32, size: f32, w: Weight, c: Color| {
@@ -479,15 +473,11 @@ impl Renderer {
             fit(&score, y, ty.t36, Weight::Bold, INK);
             y += ty.t18 * 1.4;
             fit(&best, y, ty.t18, Weight::Regular, INK);
-            if game.streak > 1 {
+            if game.combo.streak > 1 {
                 y += ty.t24 * 2.0;
-                fit(
-                    &format!("Combo ×{}", game.streak),
-                    y,
-                    ty.t24,
-                    Weight::Bold,
-                    INK,
-                );
+                let label = combo_label(game);
+                let w = self.text_fitted(&label, h.x, y, ty.t24, h.w, Weight::Bold, INK);
+                self.draw_grace(game, h.x + w + ty.t12 * 0.8, y, ty.t24);
             }
             let soft = alpha(INK, 0.7);
             let mut y = l.pause.y - ty.t12 * 3.6;
@@ -499,6 +489,22 @@ impl Renderer {
             for line in lines {
                 fit(line, y, ty.t12, Weight::Regular, soft);
                 y += ty.t12 * 1.3;
+            }
+        }
+    }
+
+    /// A dot for each miss the combo can still take, hollow once used: the streak ends
+    /// when a placement clears nothing with none left. `y` is the text baseline.
+    fn draw_grace(&self, game: &Game, x: f32, y: f32, size: f32) {
+        let r = size * 0.13;
+        let cy = y - size * 0.3;
+        let left = game.combo.grace_left();
+        for i in 0..score::GRACE {
+            let cx = x + r + i as f32 * r * 3.0;
+            if i < left {
+                draw_circle(cx, cy, r, INK);
+            } else {
+                draw_circle_lines(cx, cy, r, r * 0.4, alpha(INK, 0.5));
             }
         }
     }
@@ -906,6 +912,11 @@ fn corner_ticks(r: Rect, len: f32, w: f32, c: Color) {
 fn quad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, color: Color) {
     draw_triangle(a, b, c, color);
     draw_triangle(a, c, d, color);
+}
+
+/// The HUD's combo text, with the multiplier the last clear got (capped).
+fn combo_label(game: &Game) -> String {
+    format!("Combo ×{}", score::multiplier(game.combo.streak))
 }
 
 #[cfg(test)]
