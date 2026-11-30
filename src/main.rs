@@ -6,6 +6,7 @@ mod dev;
 mod fx;
 mod input;
 mod layout;
+mod music;
 // Touch, Android's density and its Back button come in Stage 13.
 #[allow(dead_code)]
 mod platform;
@@ -71,7 +72,7 @@ async fn main() {
         None => save.reduced_motion,
     };
     let mut fx = fx::Fx::new(reduced);
-    let mut audio = audio::Audio::load(save.muted).await;
+    let mut audio = audio::Audio::load(save.muted, save.music).await;
     let mut game = Game::new(dev::Shot::seed().unwrap_or_else(time_seed), save.best);
     let mut controls = Controls::new();
 
@@ -91,6 +92,11 @@ async fn main() {
         if keys.mute {
             audio.muted = !audio.muted;
             save.muted = audio.muted;
+            let _ = save.store();
+        }
+        if keys.music {
+            audio.music_on = !audio.music_on;
+            save.music = audio.music_on;
             let _ = save.store();
         }
         if keys.motion {
@@ -125,6 +131,7 @@ async fn main() {
             audio.handle(&e);
         }
         fx.update(dt, &game);
+        audio.update_music(dt, audio::Audio::game_mix(&game));
 
         if let Some(s) = shot.as_mut() {
             s.play(&mut game);
