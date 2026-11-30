@@ -263,8 +263,8 @@ impl Fx {
         if self.reduced || target < self.shown {
             self.shown = target;
         } else {
-            // Most of the way in about a third of a second, and never slower than 40 a second.
-            let step = ((target - self.shown) * (1.0 - (-dt * 9.0).exp())).max(40.0 * dt);
+            // Most of the way in about a third of a second, and never slower than 400 a second.
+            let step = ((target - self.shown) * (1.0 - (-dt * 9.0).exp())).max(400.0 * dt);
             self.shown = (self.shown + step).min(target);
         }
     }

@@ -1,20 +1,23 @@
 //! Scoring, as pure functions.
 //!
-//! - 1 point per cell placed.
-//! - A line bonus for clearing `n` rows and columns at once: `10 × n(n+1)/2`, so 10, 30,
-//!   60, 100… Clearing more at once is worth more than clearing the same lines one by one.
-//! - A cross bonus of 20 for every place a cleared row crosses a cleared column: lines that
-//!   run both ways are harder to set up than lines that run one way.
-//! - A clean-bed bonus of 300 when a clear leaves the bed empty.
+//! - 10 points per cell placed.
+//! - A line bonus for clearing `n` rows and columns at once: `100 × n(n+1)/2`, so 100,
+//!   300, 600, 1000… Clearing more at once is worth more than clearing the same lines one
+//!   by one.
+//! - A cross bonus of 200 for every place a cleared row crosses a cleared column: lines
+//!   that run both ways are harder to set up than lines that run one way.
+//! - A clean-bed bonus of 3000 when a clear leaves the bed empty.
+//!
+//! Every value is ten times what the rules need, for scores with some heft to them.
 //! - A combo: the streak counts clearing placements, and the bonuses above are multiplied
 //!   by `n(n+1)/2` for a streak of `n`: ×1, ×3, ×6, ×10, ×15… with no cap, so a long
 //!   streak is a jackpot. The streak forgives: it survives two placements in a row that
 //!   clear nothing and ends on the third.
 
-pub const POINTS_PER_CELL: u32 = 1;
-pub const LINE_POINTS: u32 = 10;
-pub const CROSS_POINTS: u32 = 20;
-pub const CLEAN_POINTS: u32 = 300;
+pub const POINTS_PER_CELL: u32 = 10;
+pub const LINE_POINTS: u32 = 100;
+pub const CROSS_POINTS: u32 = 200;
+pub const CLEAN_POINTS: u32 = 3000;
 /// Placements in a row that may clear nothing without ending the streak.
 pub const GRACE: u32 = 2;
 
@@ -83,7 +86,7 @@ impl Award {
 
 /// Scores a placement of `cells` cells that cleared `clear`, with the combo `combo` before it.
 pub fn award(cells: u32, clear: Clear, combo: Combo) -> Award {
-    let cells = cells * POINTS_PER_CELL;
+    let cells = cells.saturating_mul(POINTS_PER_CELL);
     if clear.lines() == 0 {
         let combo = if combo.streak > 0 && combo.misses < GRACE {
             Combo {
@@ -132,7 +135,7 @@ mod tests {
     fn the_line_bonus_grows_with_lines_at_once() {
         assert_eq!(
             (0..=5).map(line_bonus).collect::<Vec<_>>(),
-            [0, 10, 30, 60, 100, 150]
+            [0, 100, 300, 600, 1000, 1500]
         );
         // Two at once beats two one at a time.
         assert!(line_bonus(2) > 2 * line_bonus(1));
@@ -141,7 +144,7 @@ mod tests {
     #[test]
     fn a_placement_that_clears_nothing_scores_its_cells_and_starts_no_streak() {
         let a = award(4, Clear::default(), Combo::default());
-        assert_eq!((a.cells, a.bonus, a.combo), (4, 0, Combo::default()));
+        assert_eq!((a.cells, a.bonus, a.combo), (40, 0, Combo::default()));
     }
 
     #[test]
@@ -149,15 +152,15 @@ mod tests {
         let first = award(3, rows(1), Combo::default());
         assert_eq!(
             (first.combo.streak, first.bonus, first.total()),
-            (1, 10, 13)
+            (1, 100, 130)
         );
         let second = award(2, rows(2), first.combo);
         assert_eq!(
             (second.combo.streak, second.bonus, second.total()),
-            (2, 90, 92)
+            (2, 900, 920)
         );
         let third = award(1, rows(1), second.combo);
-        assert_eq!((third.combo.streak, third.bonus), (3, 60));
+        assert_eq!((third.combo.streak, third.bonus), (3, 600));
     }
 
     #[test]
@@ -169,7 +172,7 @@ mod tests {
         }
         // A clear restores the grace and keeps counting.
         let back = award(1, rows(1), c);
-        assert_eq!((back.combo, back.bonus), (streak(4), 100));
+        assert_eq!((back.combo, back.bonus), (streak(4), 1000));
         // Three misses in a row end it.
         for _ in 0..3 {
             c = award(2, Clear::default(), c).combo;
@@ -183,7 +186,7 @@ mod tests {
             (1..=6).map(multiplier).collect::<Vec<_>>(),
             [1, 3, 6, 10, 15, 21]
         );
-        assert_eq!(award(1, rows(1), streak(19)).bonus, 2100);
+        assert_eq!(award(1, rows(1), streak(19)).bonus, 21000);
         // A streak that could never happen still doesn't overflow.
         assert_eq!(multiplier(u32::MAX), u32::MAX / 2);
         assert_eq!(award(1, rows(1), streak(1 << 20)).bonus, u32::MAX);
@@ -196,14 +199,14 @@ mod tests {
             cols: 1,
             clean: false,
         };
-        // Three lines (60) and two crossings (40).
-        assert_eq!(award(5, cross, Combo::default()).bonus, 100);
+        // Three lines (600) and two crossings (400).
+        assert_eq!(award(5, cross, Combo::default()).bonus, 1000);
         let clean = Clear {
             rows: 1,
             cols: 0,
             clean: true,
         };
-        assert_eq!(award(5, clean, Combo::default()).bonus, 310);
-        assert_eq!(award(5, clean, streak(1)).bonus, 930);
+        assert_eq!(award(5, clean, Combo::default()).bonus, 3100);
+        assert_eq!(award(5, clean, streak(1)).bonus, 9300);
     }
 }
