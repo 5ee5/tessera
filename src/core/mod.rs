@@ -2,6 +2,8 @@
 //! headless.
 
 pub mod board;
+pub mod deal;
+pub mod rng;
 pub mod shape;
 
 pub use board::{Board, Lines, SIZE};
