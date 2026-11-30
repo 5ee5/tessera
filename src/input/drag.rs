@@ -4,7 +4,9 @@
 //!
 //! A picked-up piece grows from tray size to board size. With the mouse it stays under the
 //! cursor where it was grabbed. With a finger it is lifted: drawn `lift` pixels above the
-//! fingertip, with the finger at the middle of its bottom edge, so the finger never hides it.
+//! fingertip, with the finger at the middle of its bottom edge, so the finger never hides it,
+//! and it moves [`TOUCH_GAIN`] times as far as the finger, so a short drag up from the tray
+//! reaches the top of the board.
 //! Where it lands is worked out from where it's drawn, not from the finger.
 
 use macroquad::math::{vec2, Vec2};
@@ -16,6 +18,9 @@ use crate::layout::Layout;
 /// Above 0.5, so a piece just off a blocked spot finds the free one next to it.
 pub const SNAP: f32 = 0.7;
 
+/// How much further than the finger a piece carried by touch moves.
+pub const TOUCH_GAIN: f32 = 1.25;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Held {
     pub slot: usize,
@@ -23,14 +28,19 @@ pub struct Held {
     /// lifting.
     pub grab: Vec2,
     pub pointer: Vec2,
+    /// Where the pointer picked the piece up.
+    pub start: Vec2,
     /// How far above the pointer the piece is drawn.
     pub lift: f32,
+    /// How much further than the pointer the piece moves: 1 for the mouse.
+    pub gain: f32,
 }
 
 impl Held {
     /// The top-left of the dragged piece, on screen, at board size.
     pub fn origin(&self) -> Vec2 {
-        self.pointer - self.grab - vec2(0.0, self.lift)
+        let pointer = self.start + (self.pointer - self.start) * self.gain;
+        pointer - self.grab - vec2(0.0, self.lift)
     }
 }
 
@@ -52,7 +62,9 @@ pub fn pick(layout: &Layout, tray: [Option<&Shape>; TRAY], at: Vec2, lift: f32) 
         slot,
         grab,
         pointer: at,
+        start: at,
         lift,
+        gain: if lift > 0.0 { TOUCH_GAIN } else { 1.0 },
     })
 }
 
@@ -119,13 +131,29 @@ mod tests {
         let l = layout();
         let i3 = named("I3 v");
         let lift = 120.0;
-        let mut h = pick(&l, [Some(i3), None, None], l.slots[0].center(), lift).unwrap();
-        h.pointer = vec2(500.0, 600.0);
+        let at = l.slots[0].center();
+        let h = pick(&l, [Some(i3), None, None], at, lift).unwrap();
         let o = h.origin();
         let bottom_mid = o + vec2(0.5, 3.0) * l.cell;
-        assert!((bottom_mid - vec2(500.0, 600.0 - lift)).length() < 1e-3);
+        assert!((bottom_mid - (at - vec2(0.0, lift))).length() < 1e-3);
         // Nothing of the piece is under the finger.
         assert!(o.y + 3.0 * l.cell < h.pointer.y);
+    }
+
+    #[test]
+    fn with_a_finger_the_piece_moves_further_than_it() {
+        let l = layout();
+        let i3 = named("I3 v");
+        let mut h = pick(&l, [Some(i3), None, None], l.slots[0].center(), 120.0).unwrap();
+        let o = h.origin();
+        let step = vec2(-100.0, -200.0);
+        h.pointer += step;
+        assert!((h.origin() - o - step * TOUCH_GAIN).length() < 1e-3);
+        // With the mouse it moves exactly as far.
+        let mut m = pick(&l, [Some(i3), None, None], l.slots[0].center(), 0.0).unwrap();
+        let o = m.origin();
+        m.pointer += step;
+        assert!((m.origin() - o - step).length() < 1e-3);
     }
 
     #[test]

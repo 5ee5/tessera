@@ -13,6 +13,11 @@ use crate::core::{SIZE, TRAY};
 /// Taller than wide by this much switches to the tall layout.
 const TALL_RATIO: f32 = 1.15;
 
+/// The tall layout's margin at each side of the bed, as a share of the screen's width.
+const TALL_SIDE_MARGIN: f32 = 0.07;
+/// The share of a tall screen's spare height that goes between the bed and the tray.
+const TRAY_GAP_SHARE: f32 = 0.4;
+
 /// The tray draws a shape this many cells wide at most, so the longest (5) has room.
 const TRAY_SPAN: f32 = 5.6;
 /// Tray pieces are at most this big next to the board's cells.
@@ -58,16 +63,22 @@ impl Layout {
 
     fn tall(w: f32, h: f32) -> Self {
         let m = w.min(h) * 0.05;
+        // Wider at the sides, so the bed's frame has room to breathe.
+        let side_m = w.min(h) * TALL_SIDE_MARGIN;
         let hud_h = h * 0.11;
         let tray_k = 0.45;
-        let side = (w - 2.0 * m).min((h - 2.0 * m - hud_h - 2.0 * m) / (1.0 + tray_k));
+        let side = (w - 2.0 * side_m).min((h - 2.0 * m - hud_h - 2.0 * m) / (1.0 + tray_k));
         let tray_h = side * tray_k;
         let total = hud_h + m + side + m + tray_h;
-        let top = (h - total) / 2.0;
+        // Height to spare: part of it opens the gap above the tray, lowering the pieces
+        // towards the thumb and giving a lifted piece room before it reaches the bed.
+        let spare = (h - total).max(0.0);
+        let tray_gap = m + spare * TRAY_GAP_SHARE;
+        let top = (spare * (1.0 - TRAY_GAP_SHARE)) / 2.0;
         let left = (w - side) / 2.0;
         let hud = Rect::new(left, top, side, hud_h);
         let board = Rect::new(left, top + hud_h + m, side, side);
-        let ty = board.bottom() + m;
+        let ty = board.bottom() + tray_gap;
         let slots = std::array::from_fn(|i| {
             Rect::new(left + side * i as f32 / 3.0, ty, side / 3.0, tray_h)
         });
