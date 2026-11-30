@@ -3,8 +3,11 @@
 
 pub mod board;
 pub mod deal;
+pub mod game;
 pub mod rng;
+pub mod score;
 pub mod shape;
 
 pub use board::{Board, Lines, SIZE};
+pub use game::{Action, Event, Game, Phase, Stats, TRAY};
 pub use shape::{Shape, ShapeId, SHAPES};
