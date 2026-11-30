@@ -34,8 +34,26 @@ The glazes, one per family of shapes:
 | Rose | `#CD9492` |
 
 Each glaze is at least 3:1 against the bed, the WCAG floor for non-text contrast. Ink on plaster
-and chalk on the bed are both over 7:1. A unit test in `src/render.rs` checks all of these.
+and chalk on the bed are both over 7:1. A unit test in `src/theme.rs` checks all of these, for
+every theme.
 The border round the bed alternates two quiet earth tones, umber `#A98F76` and lichen `#8E938A`.
+
+These are the **Studio** theme, where every game starts. As the score passes a milestone the
+studio washes into the next theme over about a second, and the theme's name rises over the bed:
+
+| Theme | From | Character |
+| --- | --- | --- |
+| Studio | 0 | Lime plaster, grey grout, muted earth glazes |
+| Garden | 5,000 | Sandstone, olive grout, clay pot and leaf glazes |
+| Azulejo | 15,000 | White wall, cobalt grout and frame, bright sea glazes |
+| Byzantine | 35,000 | Gilded wall, oxblood grout, gold and lapis frame, jewel glazes |
+| Night Kiln | 75,000 | Dark wall and bed, light ink, ember glazes |
+
+Every theme keeps each glaze in its family's place (the first is always the reddest, the fourth
+always the ochre the primary button uses), so the pieces stay recognisable. Text on a glazed tile,
+the primary button's label and the title's letters, has its own colour, dark in every theme;
+Night Kiln's ink is light, for its dark wall. Shadows are the same in all of them. With reduced
+motion the change is instant.
 
 **Type:** Alegreya Sans, a humanist sans with calligraphic roots. It has the slightly
 hand-cut feel of lettering set into a mosaic. Its old-style figures sit well beside the tiles.

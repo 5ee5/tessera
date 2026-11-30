@@ -10,6 +10,7 @@
 use macroquad::math::{vec2, Vec2};
 
 use crate::core::{score, Event, Game, Lines, SIZE};
+use crate::theme::{self, Palette, THEMES};
 
 /// How long one cleared tile takes to lift off and fade.
 pub const LIFT_TIME: f32 = 0.5;
@@ -102,6 +103,9 @@ pub fn heat(streak: u32) -> f32 {
     (streak.saturating_sub(1) as f32 / (HOT_STREAK - 1) as f32).min(1.0)
 }
 
+/// How long the studio takes to wash into a new theme.
+const THEME_FADE: f32 = 1.2;
+
 /// 0..1 → 0..1, fast then slow.
 pub fn ease_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -117,6 +121,12 @@ pub struct Fx {
     pub popups: Vec<Popup>,
     /// The score as shown: it counts up to the real one.
     shown: f32,
+    /// The theme the studio is in, the one it's moving from, and how far along, 0 to 1.
+    theme: usize,
+    from_theme: usize,
+    theme_fade: f32,
+    /// Whether the studio moved into a new theme since `take_theme_change` last asked.
+    theme_changed: bool,
 }
 
 impl Fx {
@@ -128,6 +138,10 @@ impl Fx {
             glides: Vec::new(),
             popups: Vec::new(),
             shown: 0.0,
+            theme: 0,
+            from_theme: 0,
+            theme_fade: 1.0,
+            theme_changed: false,
         }
     }
 
@@ -200,6 +214,10 @@ impl Fx {
                 self.glides.clear();
                 self.popups.clear();
                 self.shown = 0.0;
+                // A new panel, back in the Studio.
+                self.theme = 0;
+                self.from_theme = 0;
+                self.theme_fade = 1.0;
             }
             _ => {}
         }
@@ -242,6 +260,7 @@ impl Fx {
     }
 
     pub fn update(&mut self, dt: f32, game: &Game) {
+        self.update_theme(dt, game.score);
         for l in &mut self.lifting {
             l.age += dt;
         }
@@ -267,6 +286,43 @@ impl Fx {
             let step = ((target - self.shown) * (1.0 - (-dt * 9.0).exp())).max(400.0 * dt);
             self.shown = (self.shown + step).min(target);
         }
+    }
+
+    /// Moves to the theme for `score` when it passes a milestone, naming the new one.
+    fn update_theme(&mut self, dt: f32, score: u32) {
+        let target = theme::for_score(score);
+        if target != self.theme {
+            // Mid-fade, the wash restarts from the theme that was fading in.
+            self.from_theme = self.theme;
+            self.theme = target;
+            self.theme_fade = 0.0;
+            self.theme_changed = true;
+            self.popups.push(Popup {
+                text: THEMES[target].name.to_string(),
+                at: vec2(SIZE as f32 / 2.0, SIZE as f32 / 2.0 - 1.5),
+                age: 0.0,
+                big: true,
+                heat: 0.0,
+            });
+        }
+        self.theme_fade = if self.reduced {
+            1.0
+        } else {
+            (self.theme_fade + dt / THEME_FADE).min(1.0)
+        };
+    }
+
+    /// Whether the studio moved into a new theme since the last call, for its chime.
+    pub fn take_theme_change(&mut self) -> bool {
+        std::mem::take(&mut self.theme_changed)
+    }
+
+    /// The palette to draw with: the studio's theme, or a blend while it washes in.
+    pub fn palette(&self) -> Palette {
+        let to = &THEMES[self.theme].palette;
+        THEMES[self.from_theme]
+            .palette
+            .blend(to, ease_out(self.theme_fade))
     }
 
     /// The score to show.
@@ -355,6 +411,38 @@ mod tests {
         assert_eq!(fx.popups.len(), 1);
         fx.handle(&clear(1, 0, 3));
         assert!(fx.popups.iter().any(|p| p.big && p.text == "Combo ×6"));
+    }
+
+    #[test]
+    fn a_milestone_washes_the_studio_into_the_next_theme_and_names_it() {
+        let mut game = Game::new(1, 0);
+        let mut fx = Fx::new(false);
+        fx.update(0.016, &game);
+        assert_eq!(fx.palette(), THEMES[0].palette);
+        game.score = THEMES[1].from;
+        fx.update(0.016, &game);
+        assert!(fx.popups.iter().any(|p| p.text == THEMES[1].name));
+        assert!(fx.take_theme_change());
+        assert!(!fx.take_theme_change());
+        // Partway: neither the old theme nor the new.
+        let mid = fx.palette();
+        assert!(mid != THEMES[0].palette && mid != THEMES[1].palette);
+        run(&mut fx, &game, THEME_FADE);
+        assert_eq!(fx.palette(), THEMES[1].palette);
+        // A new panel is back in the Studio, at once.
+        fx.handle(&Event::Restarted);
+        game.score = 0;
+        fx.update(0.016, &game);
+        assert_eq!(fx.palette(), THEMES[0].palette);
+    }
+
+    #[test]
+    fn with_reduced_motion_the_theme_changes_at_once() {
+        let mut game = Game::new(1, 0);
+        let mut fx = Fx::new(true);
+        game.score = THEMES[2].from;
+        fx.update(0.016, &game);
+        assert_eq!(fx.palette(), THEMES[2].palette);
     }
 
     #[test]

@@ -23,10 +23,12 @@ pub enum Sfx {
     Pause,
     Resume,
     Start,
+    /// The studio moves into a new theme.
+    Theme,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 12] = [
+    pub const ALL: [Sfx; 13] = [
         Sfx::Pick,
         Sfx::Place,
         Sfx::Reject,
@@ -39,6 +41,7 @@ impl Sfx {
         Sfx::Pause,
         Sfx::Resume,
         Sfx::Start,
+        Sfx::Theme,
     ];
 
     /// The chime for clearing `lines` lines at once.
@@ -275,6 +278,24 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
         }
         // A new panel: three chimes.
         Sfx::Start => chimes(0, 3, 0.12, 0.2),
+        // A new room in the studio: a slow run of bells over two octaves, wider and
+        // more unhurried than any clear's, on a soft swelling chord and a low pot note.
+        Sfx::Theme => {
+            let mut t = chimes(0, 10, 0.11, 0.16);
+            for (i, semis) in [pentatonic(0) - 12, pentatonic(3) - 12, pentatonic(5) - 12]
+                .into_iter()
+                .enumerate()
+            {
+                let f = note(semis);
+                t.push(
+                    Tone::new(0.0, 1.8, f, f, Triangle, 0.09 - i as f32 * 0.02)
+                        .attack(0.35)
+                        .lp(1800.0),
+                );
+            }
+            t.extend(pot(0.0, 98.0, 0.3));
+            t
+        }
     };
     render_tones(&tones)
 }

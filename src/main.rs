@@ -12,6 +12,7 @@ mod platform;
 mod render;
 mod save;
 mod synth;
+mod theme;
 
 use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
@@ -203,6 +204,9 @@ async fn main() {
         }
         haptics.flush();
         fx.update(dt, &game);
+        if fx.take_theme_change() {
+            audio.play(synth::Sfx::Theme, 0.75);
+        }
 
         if let Some(s) = shot.as_mut() {
             if s.play(&mut game) {
@@ -219,6 +223,7 @@ async fn main() {
             button_h,
             best_before,
         };
+        theme::set(fx.palette());
         renderer.draw(&game, &fx, &layout, controls.held(), &view);
         if shot.as_mut().is_some_and(|s| s.after_frame()) {
             break;
