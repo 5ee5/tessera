@@ -1,5 +1,9 @@
 //! Tessera: a mosaic-studio block-placement puzzle game.
 
+// The window starts using the core in Stage 6.
+#[allow(dead_code, unused_imports)]
+mod core;
+
 use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
 
