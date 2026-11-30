@@ -3,6 +3,10 @@
 // The window starts using the core in Stage 6.
 #[allow(dead_code, unused_imports)]
 mod core;
+#[allow(dead_code)]
+mod platform;
+#[allow(dead_code)]
+mod save;
 
 use macroquad::miniquad::conf::{LinuxBackend, Platform};
 use macroquad::prelude::*;
