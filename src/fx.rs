@@ -9,7 +9,7 @@
 
 use macroquad::math::{vec2, Vec2};
 
-use crate::core::{Event, Game, Lines, SIZE};
+use crate::core::{score, Event, Game, Lines, SIZE};
 
 /// How long one cleared tile takes to lift off and fade.
 pub const LIFT_TIME: f32 = 0.5;
@@ -129,6 +129,7 @@ impl Fx {
                 lines,
                 streak,
                 bonus,
+                clean,
                 glazes,
             } => {
                 if !self.reduced {
@@ -143,10 +144,26 @@ impl Fx {
                 });
                 if streak > 1 {
                     self.popups.push(Popup {
-                        text: format!("Combo ×{streak}"),
+                        text: format!("Combo ×{}", score::multiplier(streak)),
                         at: at + vec2(0.0, 1.0),
                         age: 0.0,
                         big: true,
+                    });
+                }
+                // A clean bed outranks a crossing: say one, above the points.
+                let callout = if clean {
+                    Some(("Clean bed", true))
+                } else if lines.rows != 0 && lines.cols != 0 {
+                    Some(("Crossed", false))
+                } else {
+                    None
+                };
+                if let Some((text, big)) = callout {
+                    self.popups.push(Popup {
+                        text: text.to_string(),
+                        at: at - vec2(0.0, 1.0),
+                        age: 0.0,
+                        big,
                     });
                 }
             }
@@ -270,6 +287,7 @@ mod tests {
             lines: Lines { rows, cols },
             streak,
             bonus: 10,
+            clean: false,
             glazes: [3; SIZE * SIZE],
         }
     }

@@ -4,7 +4,7 @@
 use super::board::{Board, Lines, SIZE};
 use super::deal::{self, Method};
 use super::rng::Rng;
-use super::score::{self, Award};
+use super::score::{self, Award, Clear, Combo};
 use super::shape::{Shape, ShapeId, SHAPES};
 
 pub const TRAY: usize = 3;
@@ -45,12 +45,14 @@ pub enum Event {
         lines: Lines,
         /// The streak including this clear.
         streak: u32,
-        /// The line bonus with the combo applied.
+        /// The line, cross and clean-bed bonuses with the combo applied.
         bonus: u32,
+        /// Whether the clear left the bed empty.
+        clean: bool,
         /// The glaze of every cell by index `y * 8 + x`; the cleared ones are what was cleared.
         glazes: [u8; SIZE * SIZE],
     },
-    /// The streak was broken by a placement that cleared nothing.
+    /// The streak ran out of grace: the third placement in a row that cleared nothing.
     StreakEnded(u32),
     Dealt(Method),
     NewBest,
@@ -76,8 +78,8 @@ pub struct Game {
     pub score: u32,
     /// The best score, including this game's.
     pub best: u32,
-    /// Clearing placements in a row.
-    pub streak: u32,
+    /// The combo streak and the misses since its last clear.
+    pub combo: Combo,
     pub phase: Phase,
     pub stats: Stats,
     /// The seed this game started from: with the same placements it replays exactly.
@@ -96,7 +98,7 @@ impl Game {
             tray: [None; TRAY],
             score: 0,
             best,
-            streak: 0,
+            combo: Combo::default(),
             phase: Phase::Playing,
             stats: Stats::default(),
             seed,
@@ -187,10 +189,17 @@ impl Game {
         self.events.push(Event::Placed { slot, shape, x, y });
 
         let n = lines.count();
-        let before = self.streak;
-        let award = score::award(s.cells(), n, self.streak);
-        let Award { bonus, streak, .. } = award;
-        self.streak = streak;
+        let clean = self.board.bits() == 0;
+        let clear = Clear {
+            rows: lines.rows.count_ones(),
+            cols: lines.cols.count_ones(),
+            clean: n > 0 && clean,
+        };
+        let before = self.combo.streak;
+        let award = score::award(s.cells(), clear, self.combo);
+        let Award { bonus, combo, .. } = award;
+        let streak = combo.streak;
+        self.combo = combo;
         self.score += award.total();
         self.stats.pieces += 1;
         self.stats.lines += n;
@@ -201,9 +210,10 @@ impl Game {
                 lines,
                 streak,
                 bonus,
+                clean: clear.clean,
                 glazes: self.board.last_glazes(),
             });
-        } else if before > 0 {
+        } else if before > 0 && streak == 0 {
             self.events.push(Event::StreakEnded(before));
         }
         if self.score > self.best {
@@ -309,23 +319,20 @@ mod tests {
     }
 
     #[test]
-    fn clears_score_with_the_streak_and_a_miss_ends_it() {
+    fn clears_score_with_the_streak_and_the_third_miss_ends_it() {
         let mut g = Game::new(1, 0);
-        // Rows 0 and 1 full but for the last cell, which two monos will fill.
+        // Rows 0 and 1 full but for the last cell, which two monos will fill, and one tile
+        // in row 4 so the bed isn't left clean.
         let mono = SHAPES.iter().position(|s| s.name == "mono").unwrap() as ShapeId;
         let i3 = SHAPES.iter().position(|s| s.name == "I3 h").unwrap() as ShapeId;
-        g.board = Board::from_bits(0x7F7F);
+        g.board = Board::from_bits(1 << 32 | 0x7F7F);
         g.tray = [Some(mono), Some(mono), Some(i3)];
         g.take_events();
 
         assert!(g.try_place(0, 7, 0));
-        assert_eq!((g.streak, g.score), (1, 1 + 10));
+        assert_eq!((g.combo.streak, g.score), (1, 1 + 10));
         assert!(g.try_place(1, 7, 1));
-        assert_eq!((g.streak, g.score), (2, 11 + 1 + 20));
-        assert!(g.try_place(2, 0, 5));
-        assert_eq!((g.streak, g.score), (0, 32 + 3));
-        assert_eq!(g.stats.best_streak, 2);
-        assert_eq!(g.stats.lines, 2);
+        assert_eq!((g.combo.streak, g.score), (2, 11 + 1 + 20));
         let events = g.take_events();
         assert!(events.iter().any(|e| matches!(
             e,
@@ -336,10 +343,48 @@ mod tests {
                 },
                 streak: 2,
                 bonus: 20,
+                clean: false,
                 ..
             }
         )));
-        assert!(events.contains(&Event::StreakEnded(2)));
+
+        // A miss leaves the streak going, with one miss of grace left.
+        assert!(g.try_place(2, 0, 5));
+        assert_eq!(
+            (g.combo.streak, g.combo.grace_left(), g.score),
+            (2, 1, 32 + 3)
+        );
+        g.tray = [Some(mono), Some(mono), Some(mono)];
+        assert!(g.try_place(0, 0, 7));
+        assert_eq!((g.combo.streak, g.combo.grace_left()), (2, 0));
+        assert!(!g
+            .take_events()
+            .iter()
+            .any(|e| matches!(e, Event::StreakEnded(_))));
+        assert!(g.try_place(1, 2, 7));
+        assert_eq!(g.combo.streak, 0);
+        assert_eq!(g.stats.best_streak, 2);
+        assert_eq!(g.stats.lines, 2);
+        assert!(g.take_events().contains(&Event::StreakEnded(2)));
+    }
+
+    #[test]
+    fn a_clear_that_empties_the_bed_earns_the_clean_bonus() {
+        let mut g = Game::new(1, 0);
+        let mono = SHAPES.iter().position(|s| s.name == "mono").unwrap() as ShapeId;
+        g.board = Board::from_bits(0x7F);
+        g.tray = [Some(mono), Some(mono), Some(mono)];
+        g.take_events();
+        assert!(g.try_place(0, 7, 0));
+        assert_eq!(g.score, 1 + 10 + 300);
+        assert!(g.take_events().iter().any(|e| matches!(
+            e,
+            Event::Cleared {
+                clean: true,
+                bonus: 310,
+                ..
+            }
+        )));
     }
 
     #[test]
