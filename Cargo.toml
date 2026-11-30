@@ -1,0 +1,21 @@
+[package]
+name = "tessera"
+version = "0.1.0"
+edition = "2021"
+description = "A mosaic-studio block-placement puzzle game"
+license = "MIT"
+
+[dependencies]
+macroquad = { version = "0.4", features = ["audio"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+
+[dev-dependencies]
+hound = "3"
