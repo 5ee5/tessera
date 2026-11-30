@@ -31,6 +31,8 @@ pub enum Button {
     Sound,
     Music,
     Motion,
+    /// Touch screens only.
+    Vibrate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,32 +138,46 @@ impl Layout {
     }
 
     /// The pause screen's buttons under its heading: Resume and Restart stacked, then the
-    /// three settings toggles side by side.
-    pub fn pause_buttons(&self, min_h: f32) -> [(Button, Rect); 5] {
+    /// settings toggles. Three toggles sit side by side; with `vibrate` (touch screens) a
+    /// fourth joins them and they go two by two, so every label keeps its size.
+    pub fn pause_buttons(&self, min_h: f32, vibrate: bool) -> Vec<(Button, Rect)> {
         let h = self.button_h(min_h);
         let gap = h * 0.25;
         let w = self.board.w * 0.62;
         let heading = self.cell * 1.1;
-        let total = heading + 3.0 * h + 2.0 * gap;
+        let toggles: &[Button] = if vibrate {
+            &[
+                Button::Sound,
+                Button::Music,
+                Button::Motion,
+                Button::Vibrate,
+            ]
+        } else {
+            &[Button::Sound, Button::Music, Button::Motion]
+        };
+        let per_row = if vibrate { 2 } else { 3 };
+        let rows = 2 + toggles.len().div_ceil(per_row);
+        let total = heading + rows as f32 * h + (rows - 1) as f32 * gap;
         let top = self.board.y + (self.board.h - total) / 2.0 + heading;
         let x = self.board.center().x - w / 2.0;
         let row = |i: usize| top + i as f32 * (h + gap);
         let wide = self.board.w * 0.86;
-        let tw = (wide - 2.0 * gap) / 3.0;
+        let tw = (wide - (per_row - 1) as f32 * gap) / per_row as f32;
         let tx = self.board.center().x - wide / 2.0;
-        let toggle = |i: usize| Rect::new(tx + i as f32 * (tw + gap), row(2), tw, h);
-        [
+        let mut out = vec![
             (Button::Resume, Rect::new(x, row(0), w, h)),
             (Button::Restart, Rect::new(x, row(1), w, h)),
-            (Button::Sound, toggle(0)),
-            (Button::Music, toggle(1)),
-            (Button::Motion, toggle(2)),
-        ]
+        ];
+        for (i, &b) in toggles.iter().enumerate() {
+            let (r, c) = (2 + i / per_row, i % per_row);
+            out.push((b, Rect::new(tx + c as f32 * (tw + gap), row(r), tw, h)));
+        }
+        out
     }
 
     /// Where the pause screen's heading sits: its baseline.
-    pub fn pause_heading_y(&self, min_h: f32) -> f32 {
-        self.pause_buttons(min_h)[0].1.y - self.cell * 0.4
+    pub fn pause_heading_y(&self, min_h: f32, vibrate: bool) -> f32 {
+        self.pause_buttons(min_h, vibrate)[0].1.y - self.cell * 0.4
     }
 
     /// The results card's "New panel" button, at the foot of the bed.
@@ -264,19 +280,21 @@ mod tests {
             (640.0, 480.0, 48.0),
         ] {
             let l = Layout::new(w, h);
-            let buttons = l.pause_buttons(min_h);
-            let mut rects: Vec<Rect> = buttons.iter().map(|b| b.1).collect();
-            for (i, &r) in rects.iter().enumerate() {
-                assert!(inside(l.board, r), "{w}×{h}: {r:?}");
-                assert!(r.h >= min_h);
-                for &o in &rects[i + 1..] {
-                    assert!(!overlap(r, o));
+            for vibrate in [false, true] {
+                let buttons = l.pause_buttons(min_h, vibrate);
+                assert_eq!(buttons.len(), if vibrate { 6 } else { 5 });
+                let rects: Vec<Rect> = buttons.iter().map(|b| b.1).collect();
+                for (i, &r) in rects.iter().enumerate() {
+                    assert!(inside(l.board, r), "{w}×{h}: {r:?}");
+                    assert!(r.h >= min_h);
+                    for &o in &rects[i + 1..] {
+                        assert!(!overlap(r, o));
+                    }
                 }
+                assert!(l.pause_heading_y(min_h, vibrate) > l.board.y);
             }
-            assert!(l.pause_heading_y(min_h) > l.board.y);
             let again = l.results_button(min_h);
             assert!(inside(l.board, again) && again.h >= min_h);
-            rects.clear();
         }
     }
 

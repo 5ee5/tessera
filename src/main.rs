@@ -4,6 +4,7 @@ mod audio;
 mod core;
 mod dev;
 mod fx;
+mod haptics;
 mod input;
 mod layout;
 mod music;
@@ -71,6 +72,8 @@ async fn main() {
     };
     let mut fx = fx::Fx::new(reduced);
     let mut audio = audio::Audio::load(save.muted, save.music).await;
+    let mut haptics = haptics::Haptics::new(save.vibrate);
+    let touch = platform::is_touch_device();
     let mut game = Game::new(dev::Shot::seed().unwrap_or_else(time_seed), save.best);
     let mut controls = Controls::new();
     // The title screen's clock; `None` once a game is under way.
@@ -93,35 +96,6 @@ async fn main() {
         if keys.quit || is_quit_requested() || back_out {
             save_best(&mut save, &game);
             break;
-        }
-
-        // Settings, from keys anywhere or the pause screen's buttons.
-        let tapped = |b: Button| {
-            game.is_paused()
-                && layout
-                    .pause_buttons(button_h)
-                    .iter()
-                    .any(|&(x, r)| x == b && controls.clicked_in(r))
-        };
-        let (sound, music, motion) = (
-            keys.mute || tapped(Button::Sound),
-            keys.music || tapped(Button::Music),
-            keys.motion || tapped(Button::Motion),
-        );
-        if sound {
-            audio.muted = !audio.muted;
-            save.muted = audio.muted;
-        }
-        if music {
-            audio.music_on = !audio.music_on;
-            save.music = audio.music_on;
-        }
-        if motion {
-            save.reduced_motion = !save.reduced_motion;
-            fx.set_reduced(save.reduced_motion);
-        }
-        if sound || music || motion {
-            let _ = save.store();
         }
 
         if let Some(t) = title.as_mut() {
@@ -148,7 +122,7 @@ async fn main() {
             let paused = game.is_paused();
             let clicked = |b: Button| {
                 layout
-                    .pause_buttons(button_h)
+                    .pause_buttons(button_h, touch)
                     .iter()
                     .any(|&(x, r)| x == b && controls.clicked_in(r))
             };
@@ -179,6 +153,43 @@ async fn main() {
             game.update(dt);
             audio.update_music(dt, audio::Audio::game_mix(&game));
         }
+        // Settings, from keys anywhere or the pause screen's buttons. After `drag`, which
+        // is what turns this frame's press and release into a click.
+        let tapped = |b: Button| {
+            game.is_paused()
+                && layout
+                    .pause_buttons(button_h, touch)
+                    .iter()
+                    .any(|&(x, r)| x == b && controls.clicked_in(r))
+        };
+        let (sound, music, motion, vibrate) = (
+            keys.mute || tapped(Button::Sound),
+            keys.music || tapped(Button::Music),
+            keys.motion || tapped(Button::Motion),
+            tapped(Button::Vibrate),
+        );
+        if sound {
+            audio.muted = !audio.muted;
+            save.muted = audio.muted;
+        }
+        if music {
+            audio.music_on = !audio.music_on;
+            save.music = audio.music_on;
+        }
+        if motion {
+            save.reduced_motion = !save.reduced_motion;
+            fx.set_reduced(save.reduced_motion);
+        }
+        if vibrate {
+            haptics.on = !haptics.on;
+            save.vibrate = haptics.on;
+            // A buzz to show it's on.
+            haptics.queue(haptics::Buzz::Click);
+        }
+        if sound || music || motion || vibrate {
+            let _ = save.store();
+        }
+
         for e in game.take_events() {
             if matches!(e, Event::GameOver | Event::Restarted) {
                 save_best(&mut save, &game);
@@ -188,7 +199,9 @@ async fn main() {
             }
             fx.handle(&e);
             audio.handle(&e);
+            haptics.handle(&e);
         }
+        haptics.flush();
         fx.update(dt, &game);
 
         if let Some(s) = shot.as_mut() {
@@ -201,7 +214,8 @@ async fn main() {
             muted: audio.muted,
             music: audio.music_on,
             reduced: fx.reduced,
-            touch: platform::is_touch_device(),
+            vibrate: haptics.on,
+            touch,
             button_h,
             best_before,
         };

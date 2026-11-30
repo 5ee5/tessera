@@ -200,7 +200,7 @@ impl Game {
         let Award { bonus, combo, .. } = award;
         let streak = combo.streak;
         self.combo = combo;
-        self.score += award.total();
+        self.score = self.score.saturating_add(award.total());
         self.stats.pieces += 1;
         self.stats.lines += n;
         self.stats.biggest_clear = self.stats.biggest_clear.max(n);
@@ -332,7 +332,7 @@ mod tests {
         assert!(g.try_place(0, 7, 0));
         assert_eq!((g.combo.streak, g.score), (1, 1 + 10));
         assert!(g.try_place(1, 7, 1));
-        assert_eq!((g.combo.streak, g.score), (2, 11 + 1 + 20));
+        assert_eq!((g.combo.streak, g.score), (2, 11 + 1 + 30));
         let events = g.take_events();
         assert!(events.iter().any(|e| matches!(
             e,
@@ -342,7 +342,7 @@ mod tests {
                     cols: 0
                 },
                 streak: 2,
-                bonus: 20,
+                bonus: 30,
                 clean: false,
                 ..
             }
@@ -352,7 +352,7 @@ mod tests {
         assert!(g.try_place(2, 0, 5));
         assert_eq!(
             (g.combo.streak, g.combo.grace_left(), g.score),
-            (2, 1, 32 + 3)
+            (2, 1, 42 + 3)
         );
         g.tray = [Some(mono), Some(mono), Some(mono)];
         assert!(g.try_place(0, 0, 7));

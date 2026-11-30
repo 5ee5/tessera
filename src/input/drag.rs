@@ -19,7 +19,7 @@ use crate::layout::Layout;
 pub const SNAP: f32 = 0.7;
 
 /// How much further than the finger a piece carried by touch moves.
-pub const TOUCH_GAIN: f32 = 1.25;
+pub const TOUCH_GAIN: f32 = 1.35;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Held {

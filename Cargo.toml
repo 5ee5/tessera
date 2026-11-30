@@ -36,6 +36,10 @@ icon = "@mipmap/ic_launcher"
 # No status bar over the board.
 fullscreen = true
 
+# Haptics: a buzz on placing and clearing. A normal permission, granted at install.
+[[package.metadata.android.permission]]
+name = "android.permission.VIBRATE"
+
 [package.metadata.android.activity_attributes]
 # Held upright: the tall layout, with the tray under the thumb.
 "android:screenOrientation" = "portrait"

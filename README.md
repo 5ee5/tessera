@@ -19,16 +19,18 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
   - A line bonus of 10 × n(n+1)/2 for n lines at once: 10, 30, 60, 100…
   - A cross bonus of 20 for each place a cleared row meets a cleared column.
   - A clean-bed bonus of 300 when a clear leaves the bed empty.
-  - A combo: the bonuses are multiplied by the number of clearing placements in the streak,
-    up to ×8. The streak survives two placements in a row that clear nothing and ends on the
-    third; dots beside the combo show how many misses it has left.
+  - A combo: for a streak of n clearing placements the bonuses are multiplied by n(n+1)/2,
+    so ×1, ×3, ×6, ×10, ×15… with no cap, and a long streak is a jackpot. The streak
+    survives two placements in a row that clear nothing and ends on the third; dots beside
+    the combo show how many misses it has left. The combo popups grow and warm from chalk
+    to ochre to terracotta as the streak climbs.
 - **The look:** a mosaic studio, all drawn in code with no image files (design notes in
   [docs/DESIGN.md](docs/DESIGN.md)).
   - The board is a bed of dark grout framed by small tiles.
   - The pieces are glazed tesserae with a hand-cut wobble.
   - Empty sockets carry chalk guide ticks.
   - While you carry a piece, its landing spot is outlined in chalk, and the lines it would
-    complete light up.
+    complete are glazed in its colour.
 - **Motion:**
   - Cleared lines flash and lift off tile by tile.
   - Laid tiles press into the bed.
@@ -50,11 +52,14 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
     - The music ducks while paused and fades at the end.
 - **Screens:**
   - a title screen that lays the name in tiles;
-  - a pause screen with Sound, Music and Motion toggles;
+  - a pause screen with Sound, Music and Motion toggles, and Vibrate on Android;
   - a results card with score, best, lines, pieces, biggest clear, longest combo and time.
 - **Reduced motion** makes every change instant. It's on the pause screen (or F), and
   `TESSERA_REDUCED_MOTION=1` (or `0`) overrides it for one run. On Android it starts on
   when the system's "Remove animations" is on.
+- **Vibration on Android:** a tick when a piece is laid, a firm click when lines clear, and
+  a double click for a clean bed, a combo of 5 or more, or the end of the panel. Vibrate on
+  the pause screen turns it off.
 - The best score and settings are saved.
 - A resizable window. A tall window, or a phone held upright, gets the tall layout, with
   the tray under the board.
@@ -157,7 +162,7 @@ The on-screen pause button works with the mouse too.
 ### Touch
 
 Drag a piece from the tray with one finger. While you carry it, it's drawn a little above
-your fingertip, so you can see where it's going, and it moves a quarter further than your
+your fingertip, so you can see where it's going, and it moves about a third further than your
 finger, so a short drag reaches the far side of the board. It lands where it's drawn, not
 under your finger. Other fingers are ignored until the first one lifts.
 
@@ -167,8 +172,8 @@ under your finger. Other fingers are ignored until the first one lifts.
 | Tap | Start (title screen) and the on-screen buttons |
 | Pause button (top right) or Back | Pause |
 
-The pause screen has buttons to carry on, start a new panel, and switch Sound, Music and
-Motion. The results card has New panel. Back pauses and resumes a game, goes from the
+The pause screen has buttons to carry on, start a new panel, and switch Sound, Music,
+Motion and Vibrate. The results card has New panel. Back pauses and resumes a game, goes from the
 results to the title screen, and from the title screen sends the app to the background.
 Switching away from the app pauses the game.
 
@@ -218,9 +223,11 @@ license and notes are in [`assets/fonts/`](assets/fonts/README.md).
 - `src/synth.rs`: procedural sound effects and WAV encoding (unit tested).
 - `src/music.rs`: procedural music: harmony, melody and the four stems (unit tested).
 - `src/audio.rs`: plays effects for game events and mixes the music stems.
+- `src/haptics.rs`: which buzz each game event gets (unit tested).
 - `src/save.rs`: the best score and settings, written atomically.
 - `src/platform.rs`: what differs between desktop and Android: the save folder, touch,
-  screen density, reduced motion and Back. It's the only file that checks for Android.
+  screen density, reduced motion, Back and vibration. It's the only file that checks for
+  Android.
 - `src/dev.rs`: the screenshot and seed hooks above.
 - `assets/fonts/`: the bundled Alegreya Sans and its license.
 - `linux/`: the menu entry (`tessera.desktop`) and `install.sh`.
