@@ -62,8 +62,17 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Seconds between moves while watching a replay.
-const WATCH_STEP: f32 = 0.75;
+/// About how long watching a replay takes, in seconds.
+const WATCH_TIME: f32 = 40.0;
+/// Seconds between a replay's moves: at most the slowest, and never under the fastest.
+const WATCH_SLOWEST: f32 = 0.45;
+const WATCH_FASTEST: f32 = 0.25;
+
+/// Seconds between moves for a replay of `moves` moves: short games at an easy pace, long
+/// ones quicker, so watching takes about `WATCH_TIME` but stays easy to follow.
+fn watch_step(moves: usize) -> f32 {
+    (WATCH_TIME / moves.max(1) as f32).clamp(WATCH_FASTEST, WATCH_SLOWEST)
+}
 
 /// The best game, being played back move by move.
 struct Watch {
@@ -155,12 +164,13 @@ async fn main() {
                 audio.play(synth::Sfx::Pause, 0.6);
             } else {
                 w.clock += dt;
-                while w.clock >= WATCH_STEP && w.next < w.moves.len() && !w.game.is_over() {
+                let step = watch_step(w.moves.len());
+                while w.clock >= step && w.next < w.moves.len() && !w.game.is_over() {
                     let m = w.moves[w.next];
                     w.game
                         .try_place(m.slot as usize, i32::from(m.x), i32::from(m.y));
                     w.next += 1;
-                    w.clock -= WATCH_STEP;
+                    w.clock -= step;
                 }
                 w.game.update(dt);
                 audio.update_music(dt, audio::Audio::game_mix(&w.game));
@@ -357,5 +367,20 @@ async fn main() {
             break;
         }
         next_frame().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_replays_play_quicker_within_limits() {
+        assert_eq!(watch_step(10), WATCH_SLOWEST);
+        assert_eq!(watch_step(0), WATCH_SLOWEST);
+        let mid = watch_step(120);
+        assert!(mid < WATCH_SLOWEST && mid > WATCH_FASTEST);
+        assert!((mid * 120.0 - WATCH_TIME).abs() < 0.01);
+        assert_eq!(watch_step(1000), WATCH_FASTEST);
     }
 }

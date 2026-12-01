@@ -73,7 +73,8 @@ It runs on the Linux desktop, played with the mouse, and on Android phones, play
     lines, pieces, longest combo, biggest clear, gilded tiles, clean beds, themes unlocked
     and time played;
   - **Watch best:** the best game played back move by move from its seed, with its sounds,
-    ending on its results card;
+    ending on its results card. Moves come every 0.45 s, quicker for long games so a replay
+    takes about 40 seconds, but never faster than 0.25 s;
   - a pause screen with Sound, Music and Motion toggles, and Vibrate on Android;
   - a results card with score, best, lines, pieces, biggest clear, longest combo and time.
 - **Reduced motion** makes every change instant. It's on the pause screen (or F), and
