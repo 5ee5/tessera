@@ -1,6 +1,7 @@
 //! The 8×8 mortar bed. Occupancy is a bitboard (bit `y * 8 + x`), so fitting, placing and
 //! finding full lines are a few integer operations, and the dealer's search stays cheap.
-//! Each filled cell also remembers its glaze, for drawing.
+//! Each filled cell also remembers its glaze, for drawing, and whether it's gilded: a gold
+//! tile that multiplies the bonus of the clear that lifts it.
 
 use super::shape::Shape;
 
@@ -98,6 +99,8 @@ pub struct Board {
     bits: u64,
     /// The glaze of each filled cell, by index `y * 8 + x`.
     glaze: [u8; SIZE * SIZE],
+    /// The gilded cells, a subset of `bits`.
+    gilt: u64,
 }
 
 impl Default for Board {
@@ -111,11 +114,21 @@ impl Board {
         Self {
             bits: 0,
             glaze: [0; SIZE * SIZE],
+            gilt: 0,
         }
     }
 
     pub fn bits(&self) -> u64 {
         self.bits
+    }
+
+    /// The gilded cells.
+    pub fn gilt(&self) -> u64 {
+        self.gilt
+    }
+
+    pub fn gilded(&self, x: usize, y: usize) -> bool {
+        self.gilt >> (y * SIZE + x) & 1 == 1
     }
 
     pub fn filled(&self, x: usize, y: usize) -> bool {
@@ -151,16 +164,34 @@ impl Board {
 
     /// Places `shape` at `(x, y)` and clears full lines. Returns the lines cleared, or `None`
     /// (leaving the board unchanged) if it doesn't fit.
+    #[cfg(test)]
     pub fn place(&mut self, shape: &Shape, x: i32, y: i32) -> Option<Lines> {
+        self.place_gilt(shape, x, y, None).map(|(lines, _)| lines)
+    }
+
+    /// As [`place`](Self::place), with the shape's `gilt`th cell (in [`Shape::offsets`]
+    /// order) gilded. Also returns the gilded cells the clear lifted.
+    pub fn place_gilt(
+        &mut self,
+        shape: &Shape,
+        x: i32,
+        y: i32,
+        gilt: Option<u8>,
+    ) -> Option<(Lines, u64)> {
         let m = self.fit(shape, x, y)?;
         for (i, g) in self.glaze.iter_mut().enumerate() {
             if m >> i & 1 == 1 {
                 *g = shape.glaze;
             }
         }
+        if let Some((dx, dy)) = gilt.and_then(|k| shape.offsets().nth(k as usize)) {
+            self.gilt |= 1 << ((y as usize + dy as usize) * SIZE + x as usize + dx as usize);
+        }
         let (bits, lines) = place_bits(self.bits, m);
         self.bits = bits;
-        Some(lines)
+        let lifted = self.gilt & lines.mask();
+        self.gilt &= !lifted;
+        Some((lines, lifted))
     }
 
     /// Builds a board from rows of `#` and `.`, for tests. Filled cells get glaze 0.
@@ -182,6 +213,7 @@ impl Board {
         Board {
             bits,
             glaze: [0; SIZE * SIZE],
+            gilt: 0,
         }
     }
 }
@@ -305,5 +337,23 @@ mod tests {
         assert_eq!(both.mask().count_ones(), 15);
         assert_eq!(both.row_indices().collect::<Vec<_>>(), [1]);
         assert_eq!(both.col_indices().collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn a_gilded_cell_stays_until_its_line_clears() {
+        // A gilded mono completing row 0 is lifted with it.
+        let mut b = Board::from_bits(0x7F);
+        let (lines, lifted) = b.place_gilt(named("mono"), 7, 0, Some(0)).unwrap();
+        assert_eq!((lines.count(), lifted, b.gilt()), (1, 1 << 7, 0));
+        // An I3 with its third cell gilded: (3, 4) is gold until row 4 clears.
+        let (lines, lifted) = b.place_gilt(named("I3 v"), 3, 2, Some(2)).unwrap();
+        assert_eq!((lines.count(), lifted), (0, 0));
+        assert!(b.gilded(3, 4) && !b.gilded(3, 2));
+        b.place(named("I3 h"), 0, 4).unwrap();
+        assert!(b.gilded(3, 4));
+        let (lines, lifted) = b.place_gilt(named("I4 h"), 4, 4, None).unwrap();
+        assert_eq!(lines.rows, 1 << 4);
+        assert_eq!(lifted, 1 << (4 * SIZE + 3));
+        assert!(!b.gilded(3, 4));
     }
 }

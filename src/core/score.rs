@@ -7,6 +7,7 @@
 //! - A cross bonus of 200 for every place a cleared row crosses a cleared column: lines
 //!   that run both ways are harder to set up than lines that run one way.
 //! - A clean-bed bonus of 3000 when a clear leaves the bed empty.
+//! - Gilded tiles: each one a clear lifts adds the bonus again, so one doubles it.
 //!
 //! Every value is ten times what the rules need, for scores with some heft to them.
 //! - A combo: the streak counts clearing placements, and the bonuses above are multiplied
@@ -38,6 +39,8 @@ pub struct Clear {
     pub cols: u32,
     /// Whether the bed is empty after it.
     pub clean: bool,
+    /// Gilded tiles it lifted.
+    pub gilded: u32,
 }
 
 impl Clear {
@@ -108,7 +111,9 @@ pub fn award(cells: u32, clear: Clear, combo: Combo) -> Award {
         + if clear.clean { CLEAN_POINTS } else { 0 };
     Award {
         cells,
-        bonus: base.saturating_mul(multiplier(streak)),
+        bonus: base
+            .saturating_mul(multiplier(streak))
+            .saturating_mul(1 + clear.gilded),
         combo: Combo { streak, misses: 0 },
     }
 }
@@ -197,16 +202,30 @@ mod tests {
         let cross = Clear {
             rows: 2,
             cols: 1,
-            clean: false,
+            ..Clear::default()
         };
         // Three lines (600) and two crossings (400).
         assert_eq!(award(5, cross, Combo::default()).bonus, 1000);
         let clean = Clear {
             rows: 1,
-            cols: 0,
             clean: true,
+            ..Clear::default()
         };
         assert_eq!(award(5, clean, Combo::default()).bonus, 3100);
         assert_eq!(award(5, clean, streak(1)).bonus, 9300);
+    }
+
+    #[test]
+    fn each_gilded_tile_adds_the_bonus_again() {
+        let gilt = |n| Clear {
+            rows: 1,
+            gilded: n,
+            ..Clear::default()
+        };
+        assert_eq!(award(1, gilt(0), streak(1)).bonus, 300);
+        assert_eq!(award(1, gilt(1), streak(1)).bonus, 600);
+        assert_eq!(award(1, gilt(2), streak(1)).bonus, 900);
+        // Cells still score as cells.
+        assert_eq!(award(1, gilt(1), streak(1)).cells, 10);
     }
 }

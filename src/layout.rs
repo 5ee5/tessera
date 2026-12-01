@@ -35,6 +35,16 @@ pub enum Button {
     Vibrate,
 }
 
+/// The title screen's buttons, and the screens they open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuItem {
+    Play,
+    Gallery,
+    Themes,
+    Stats,
+    Watch,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     pub width: f32,
@@ -192,6 +202,74 @@ impl Layout {
         )
     }
 
+    /// The title screen's buttons, under the name: Play across, then Gallery and Themes,
+    /// then Stats and Watch.
+    pub fn title_buttons(&self, min_h: f32) -> [(MenuItem, Rect); 5] {
+        let top = self.cell_pos(0.0, 4.0).y;
+        let room = self.board.bottom() - self.cell * 0.2 - top;
+        let h = self.button_h(min_h).min(room / 3.5);
+        let gap = h * 0.25;
+        let y = top + (room - 3.0 * h - 2.0 * gap).max(0.0) / 2.0;
+        let wide = self.board.w * 0.76;
+        let x = self.board.center().x - wide / 2.0;
+        let half = (wide - gap) / 2.0;
+        let row = |i: f32| y + i * (h + gap);
+        [
+            (MenuItem::Play, Rect::new(x, row(0.0), wide, h)),
+            (MenuItem::Gallery, Rect::new(x, row(1.0), half, h)),
+            (
+                MenuItem::Themes,
+                Rect::new(x + half + gap, row(1.0), half, h),
+            ),
+            (MenuItem::Stats, Rect::new(x, row(2.0), half, h)),
+            (
+                MenuItem::Watch,
+                Rect::new(x + half + gap, row(2.0), half, h),
+            ),
+        ]
+    }
+
+    /// The Back button at the foot of a menu screen, where the results card's button sits.
+    pub fn menu_back(&self, min_h: f32) -> Rect {
+        self.results_button(min_h)
+    }
+
+    /// The room on a menu screen between its heading and its Back button.
+    fn menu_area(&self, min_h: f32) -> Rect {
+        let top = self.board.y + self.cell * 1.3;
+        let bottom = self.menu_back(min_h).y - self.cell * 0.3;
+        Rect::new(
+            self.board.x + self.cell * 0.3,
+            top,
+            self.board.w - self.cell * 0.6,
+            bottom - top,
+        )
+    }
+
+    /// `cols` × `rows` cells filling the menu area, row by row, with `gap` between them.
+    fn menu_grid(&self, min_h: f32, cols: usize, rows: usize, gap: f32) -> Vec<Rect> {
+        let a = self.menu_area(min_h);
+        let w = (a.w - gap * (cols - 1) as f32) / cols as f32;
+        let h = (a.h - gap * (rows - 1) as f32) / rows as f32;
+        (0..rows * cols)
+            .map(|i| {
+                let (c, r) = ((i % cols) as f32, (i / cols) as f32);
+                Rect::new(a.x + c * (w + gap), a.y + r * (h + gap), w, h)
+            })
+            .collect()
+    }
+
+    /// The gallery's frames, three across and two down: each a square mosaic with room for
+    /// its score and date under it.
+    pub fn gallery_frames(&self, min_h: f32) -> Vec<Rect> {
+        self.menu_grid(min_h, 3, 2, self.cell * 0.25)
+    }
+
+    /// The themes screen's swatches, two by four.
+    pub fn theme_swatches(&self, min_h: f32) -> Vec<Rect> {
+        self.menu_grid(min_h, 2, 4, self.cell * 0.2)
+    }
+
     /// The top-left of board cell `(x, y)`.
     pub fn cell_pos(&self, x: f32, y: f32) -> Vec2 {
         vec2(self.board.x + x * self.cell, self.board.y + y * self.cell)
@@ -295,6 +373,36 @@ mod tests {
             }
             let again = l.results_button(min_h);
             assert!(inside(l.board, again) && again.h >= min_h);
+        }
+    }
+
+    #[test]
+    fn menu_screens_fit_inside_the_bed_without_overlaps() {
+        for (w, h, min_h) in [
+            (1080.0, 2340.0, 126.0),
+            (720.0, 1280.0, 96.0),
+            (1000.0, 760.0, 48.0),
+            (640.0, 480.0, 48.0),
+        ] {
+            let l = Layout::new(w, h);
+            let back = l.menu_back(min_h);
+            let title: Vec<Rect> = l.title_buttons(min_h).iter().map(|b| b.1).collect();
+            for group in [title, l.gallery_frames(min_h), l.theme_swatches(min_h)] {
+                for (i, &r) in group.iter().enumerate() {
+                    assert!(inside(l.board, r), "{w}×{h}: {r:?}");
+                    assert!(r.w > 0.0 && r.h > 0.0);
+                    assert!(
+                        !overlap(r, back) || group.len() == 5,
+                        "{w}×{h}: {r:?} hits Back"
+                    );
+                    for &o in &group[i + 1..] {
+                        assert!(!overlap(r, o), "{w}×{h}: {r:?} overlaps {o:?}");
+                    }
+                }
+            }
+            // The name's tiles (row 2.5 to 3.5) stay clear of the title's buttons.
+            let name_bottom = l.cell_pos(0.0, 3.5).y;
+            assert!(l.title_buttons(min_h).iter().all(|b| b.1.y >= name_bottom));
         }
     }
 

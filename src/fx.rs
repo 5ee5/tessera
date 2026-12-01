@@ -29,6 +29,8 @@ pub struct Lifting {
     pub x: u8,
     pub y: u8,
     pub glaze: u8,
+    /// A gilded tile, lifting off in gold.
+    pub gold: bool,
     /// Seconds since the clear, less its place in the sweep: below 0 it hasn't started.
     pub age: f32,
 }
@@ -121,6 +123,8 @@ pub struct Fx {
     pub popups: Vec<Popup>,
     /// The score as shown: it counts up to the real one.
     shown: f32,
+    /// The theme games start in.
+    home: usize,
     /// The theme the studio is in, the one it's moving from, and how far along, 0 to 1.
     theme: usize,
     from_theme: usize,
@@ -138,6 +142,7 @@ impl Fx {
             glides: Vec::new(),
             popups: Vec::new(),
             shown: 0.0,
+            home: 0,
             theme: 0,
             from_theme: 0,
             theme_fade: 1.0,
@@ -167,10 +172,11 @@ impl Fx {
                 streak,
                 bonus,
                 clean,
+                gilt,
                 glazes,
             } => {
                 if !self.reduced {
-                    self.lift(lines, &glazes);
+                    self.lift(lines, &glazes, gilt);
                 }
                 let at = centre(lines);
                 let heat = heat(streak);
@@ -190,17 +196,20 @@ impl Fx {
                         heat,
                     });
                 }
-                // A clean bed outranks a crossing: say one, above the points.
+                // One callout above the points: a clean bed, then gold, then a crossing.
+                let gilded = gilt.count_ones();
                 let callout = if clean {
-                    Some(("Clean bed", true))
+                    Some(("Clean bed".to_string(), true))
+                } else if gilded > 0 {
+                    Some((format!("Gilded ×{}", 1 + gilded), true))
                 } else if lines.rows != 0 && lines.cols != 0 {
-                    Some(("Crossed", false))
+                    Some(("Crossed".to_string(), false))
                 } else {
                     None
                 };
                 if let Some((text, big)) = callout {
                     self.popups.push(Popup {
-                        text: text.to_string(),
+                        text,
                         at: at - vec2(0.0, 1.0),
                         age: 0.0,
                         big,
@@ -214,9 +223,9 @@ impl Fx {
                 self.glides.clear();
                 self.popups.clear();
                 self.shown = 0.0;
-                // A new panel, back in the Studio.
-                self.theme = 0;
-                self.from_theme = 0;
+                // A new panel, back in its home theme.
+                self.theme = self.home;
+                self.from_theme = self.home;
                 self.theme_fade = 1.0;
             }
             _ => {}
@@ -224,7 +233,7 @@ impl Fx {
     }
 
     /// Every tile in the cleared lines lifts off, in a sweep along its line.
-    fn lift(&mut self, lines: Lines, glazes: &[u8; SIZE * SIZE]) {
+    fn lift(&mut self, lines: Lines, glazes: &[u8; SIZE * SIZE], gilt: u64) {
         let m = lines.mask();
         for (i, &glaze) in glazes.iter().enumerate() {
             if m >> i & 1 == 0 {
@@ -243,6 +252,7 @@ impl Fx {
                 x,
                 y,
                 glaze,
+                gold: gilt >> i & 1 == 1,
                 age: -delay,
             });
         }
@@ -290,7 +300,7 @@ impl Fx {
 
     /// Moves to the theme for `score` when it passes a milestone, naming the new one.
     fn update_theme(&mut self, dt: f32, score: u32) {
-        let target = theme::for_score(score);
+        let target = theme::in_play(self.home, score);
         if target != self.theme {
             // Mid-fade, the wash restarts from the theme that was fading in.
             self.from_theme = self.theme;
@@ -310,6 +320,23 @@ impl Fx {
         } else {
             (self.theme_fade + dt / THEME_FADE).min(1.0)
         };
+    }
+
+    /// Sets the theme games start in. Before a game is under way (`score` 0), the studio
+    /// washes straight into it, quietly.
+    pub fn set_home(&mut self, home: usize, score: u32) {
+        self.home = home;
+        if score == 0 && self.theme != home {
+            self.from_theme = self.theme;
+            self.theme = home;
+            self.theme_fade = if self.reduced { 1.0 } else { 0.0 };
+        }
+    }
+
+    /// The theme the studio is in.
+    #[cfg(test)]
+    pub fn theme(&self) -> usize {
+        self.theme
     }
 
     /// Whether the studio moved into a new theme since the last call, for its chime.
@@ -371,6 +398,7 @@ mod tests {
             streak,
             bonus: 10,
             clean: false,
+            gilt: 0,
             glazes: [3; SIZE * SIZE],
         }
     }
@@ -429,11 +457,32 @@ mod tests {
         assert!(mid != THEMES[0].palette && mid != THEMES[1].palette);
         run(&mut fx, &game, THEME_FADE);
         assert_eq!(fx.palette(), THEMES[1].palette);
-        // A new panel is back in the Studio, at once.
+        // A new panel is back in its home theme, at once.
         fx.handle(&Event::Restarted);
         game.score = 0;
         fx.update(0.016, &game);
         assert_eq!(fx.palette(), THEMES[0].palette);
+    }
+
+    #[test]
+    fn a_game_starts_in_its_home_theme_and_moves_on_past_it() {
+        let mut game = Game::new(1, 0);
+        let mut fx = Fx::new(true);
+        fx.set_home(3, 0);
+        fx.update(0.016, &game);
+        assert_eq!((fx.theme(), fx.palette()), (3, THEMES[3].palette));
+        // No chime or name for choosing it.
+        assert!(!fx.take_theme_change() && fx.popups.is_empty());
+        game.score = THEMES[2].from;
+        fx.update(0.016, &game);
+        assert_eq!(fx.theme(), 3);
+        game.score = THEMES[4].from;
+        fx.update(0.016, &game);
+        assert_eq!(fx.theme(), 4);
+        fx.handle(&Event::Restarted);
+        game.score = 0;
+        fx.update(0.016, &game);
+        assert_eq!(fx.theme(), 3);
     }
 
     #[test]

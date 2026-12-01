@@ -1,5 +1,7 @@
-//! The studio's themes: five palettes the panel moves through as the score climbs, each
-//! from a score milestone. A new game starts back in the Studio.
+//! The studio's themes: eight palettes the panel moves through as the score climbs, each
+//! from a score milestone. A theme is unlocked once a game has reached it, and a game can
+//! start in any unlocked one (its "home"): it still moves on from there as the score
+//! passes later milestones.
 //!
 //! The palette being drawn with is kept here for `render.rs` to read. While the studio
 //! moves to a new theme the two are blended, so the change washes over in a moment.
@@ -41,7 +43,7 @@ pub struct Theme {
 }
 
 /// In order of their milestones.
-pub const THEMES: [Theme; 5] = [
+pub const THEMES: [Theme; 8] = [
     Theme {
         name: "Studio",
         from: 0,
@@ -97,6 +99,33 @@ pub const THEMES: [Theme; 5] = [
         },
     },
     Theme {
+        name: "Terrazzo",
+        from: 10_000,
+        palette: Palette {
+            plaster: color_u8!(0xE6, 0xDE, 0xD0, 0xFF),
+            plaster_shade: color_u8!(0xD8, 0xCE, 0xBC, 0xFF),
+            bed: color_u8!(0x3B, 0x35, 0x30, 0xFF),
+            socket: color_u8!(0x47, 0x40, 0x3A, 0xFF),
+            ink: color_u8!(0x2B, 0x26, 0x22, 0xFF),
+            chalk: color_u8!(0xF3, 0xEE, 0xE6, 0xFF),
+            on_glaze: color_u8!(0x2B, 0x26, 0x22, 0xFF),
+            border: [
+                color_u8!(0xC9, 0xA9, 0x8C, 0xFF),
+                color_u8!(0x8D, 0x8A, 0x80, 0xFF),
+            ],
+            // Coral, pistachio, aqua, butter, lilac, powder blue, blush.
+            glazes: [
+                color_u8!(0xE3, 0x9A, 0x7E, 0xFF),
+                color_u8!(0xA9, 0xC9, 0x8A, 0xFF),
+                color_u8!(0x7C, 0xC2, 0xB6, 0xFF),
+                color_u8!(0xEA, 0xC8, 0x6A, 0xFF),
+                color_u8!(0xC2, 0xA9, 0xD6, 0xFF),
+                color_u8!(0x9D, 0xB8, 0xDE, 0xFF),
+                color_u8!(0xE8, 0xA9, 0xA8, 0xFF),
+            ],
+        },
+    },
+    Theme {
         name: "Azulejo",
         from: 15_000,
         palette: Palette {
@@ -120,6 +149,33 @@ pub const THEMES: [Theme; 5] = [
                 color_u8!(0xB8, 0xA3, 0xE4, 0xFF),
                 color_u8!(0x70, 0x9C, 0xEB, 0xFF),
                 color_u8!(0xF0, 0xA4, 0xB6, 0xFF),
+            ],
+        },
+    },
+    Theme {
+        name: "Seaglass",
+        from: 25_000,
+        palette: Palette {
+            plaster: color_u8!(0xD6, 0xE2, 0xDE, 0xFF),
+            plaster_shade: color_u8!(0xC5, 0xD4, 0xCF, 0xFF),
+            bed: color_u8!(0x1E, 0x3A, 0x3A, 0xFF),
+            socket: color_u8!(0x28, 0x47, 0x47, 0xFF),
+            ink: color_u8!(0x1C, 0x2B, 0x2A, 0xFF),
+            chalk: color_u8!(0xEE, 0xF5, 0xF2, 0xFF),
+            on_glaze: color_u8!(0x1C, 0x2B, 0x2A, 0xFF),
+            border: [
+                color_u8!(0x7F, 0xB3, 0xA6, 0xFF),
+                color_u8!(0xB9, 0xCF, 0xC9, 0xFF),
+            ],
+            // Sea coral, bottle green, aqua, sand, lavender, cobalt glass, shell.
+            glazes: [
+                color_u8!(0xE5, 0x9A, 0x84, 0xFF),
+                color_u8!(0x9C, 0xD3, 0xA8, 0xFF),
+                color_u8!(0x7E, 0xD0, 0xD0, 0xFF),
+                color_u8!(0xE5, 0xCB, 0x86, 0xFF),
+                color_u8!(0xBB, 0xA8, 0xDE, 0xFF),
+                color_u8!(0x86, 0xAE, 0xE6, 0xFF),
+                color_u8!(0xEB, 0xB0, 0xBC, 0xFF),
             ],
         },
     },
@@ -177,11 +233,43 @@ pub const THEMES: [Theme; 5] = [
             ],
         },
     },
+    Theme {
+        name: "Aurora",
+        from: 150_000,
+        palette: Palette {
+            plaster: color_u8!(0x1B, 0x20, 0x30, 0xFF),
+            plaster_shade: color_u8!(0x25, 0x2B, 0x3D, 0xFF),
+            bed: color_u8!(0x0D, 0x10, 0x18, 0xFF),
+            socket: color_u8!(0x17, 0x1B, 0x27, 0xFF),
+            ink: color_u8!(0xE6, 0xEA, 0xF5, 0xFF),
+            chalk: color_u8!(0xEE, 0xF1, 0xFA, 0xFF),
+            on_glaze: color_u8!(0x12, 0x15, 0x1E, 0xFF),
+            border: [
+                color_u8!(0x3B, 0x6D, 0x8C, 0xFF),
+                color_u8!(0x5A, 0x3D, 0x7A, 0xFF),
+            ],
+            // Magenta, aurora green, cyan, lime gold, violet, blue, pink.
+            glazes: [
+                color_u8!(0xE0, 0x7A, 0xB8, 0xFF),
+                color_u8!(0x6F, 0xDB, 0xA0, 0xFF),
+                color_u8!(0x5C, 0xCF, 0xE0, 0xFF),
+                color_u8!(0xD9, 0xE0, 0x70, 0xFF),
+                color_u8!(0xA8, 0x8B, 0xF0, 0xFF),
+                color_u8!(0x6F, 0x9B, 0xF2, 0xFF),
+                color_u8!(0xF2, 0x9A, 0xA8, 0xFF),
+            ],
+        },
+    },
 ];
 
-/// The theme the studio is in at `score`.
+/// The theme the studio is in at `score`, starting from the Studio.
 pub fn for_score(score: u32) -> usize {
     THEMES.iter().rposition(|t| score >= t.from).unwrap_or(0)
+}
+
+/// The theme the studio is in at `score` for a game started in `home`: the later of the two.
+pub fn in_play(home: usize, score: u32) -> usize {
+    for_score(score).max(home.min(THEMES.len() - 1))
 }
 
 fn lerp(a: Color, b: Color, t: f32) -> Color {
@@ -292,6 +380,14 @@ mod tests {
         assert_eq!(for_score(5_000), 1);
         assert_eq!(for_score(u32::MAX), THEMES.len() - 1);
         assert!(THEMES.windows(2).all(|w| w[0].from < w[1].from));
+    }
+
+    #[test]
+    fn a_game_from_home_moves_on_only_past_it() {
+        assert_eq!(in_play(3, 0), 3);
+        assert_eq!(in_play(3, THEMES[2].from), 3);
+        assert_eq!(in_play(3, THEMES[4].from), 4);
+        assert_eq!(in_play(99, 0), THEMES.len() - 1);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Vibration on touch screens: a light tick when a piece is laid, a firm click when lines
-//! clear, and a double click for a clean bed, a hot combo or the end of the panel.
+//! clear, and a double click for a clean bed, gold, a hot combo or the end of the panel.
 //!
 //! A clearing placement sends both `Placed` and `Cleared`, so the events of a frame are
 //! gathered and only the strongest is felt.
@@ -21,7 +21,12 @@ pub enum Buzz {
 pub fn buzz_for(event: &Event) -> Option<Buzz> {
     match *event {
         Event::Placed { .. } => Some(Buzz::Tick),
-        Event::Cleared { clean, streak, .. } if clean || streak >= HOT_STREAK => Some(Buzz::Double),
+        Event::Cleared {
+            clean,
+            streak,
+            gilt,
+            ..
+        } if clean || gilt != 0 || streak >= HOT_STREAK => Some(Buzz::Double),
         Event::Cleared { .. } => Some(Buzz::Click),
         Event::GameOver => Some(Buzz::Double),
         _ => None,
@@ -68,6 +73,7 @@ mod tests {
             streak,
             bonus: 10,
             clean,
+            gilt: 0,
             glazes: [0; SIZE * SIZE],
         }
     }
