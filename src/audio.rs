@@ -158,6 +158,7 @@ impl Audio {
                 lines,
                 streak,
                 clean,
+                gilt,
                 ..
             } => {
                 // A clean bed rings the biggest chime, whatever the lines.
@@ -167,6 +168,9 @@ impl Audio {
                     Sfx::clear(lines.count())
                 };
                 self.play(chime, 0.85);
+                if gilt != 0 {
+                    self.play(Sfx::Gild, 0.7);
+                }
                 if streak > 1 {
                     let i = (streak as usize - 2).min(self.combo.len().saturating_sub(1));
                     if let Some(s) = self.combo.get(i) {

@@ -25,10 +25,12 @@ pub enum Sfx {
     Start,
     /// The studio moves into a new theme.
     Theme,
+    /// A gilded tile lifted: a high glittering shimmer.
+    Gild,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 13] = [
+    pub const ALL: [Sfx; 14] = [
         Sfx::Pick,
         Sfx::Place,
         Sfx::Reject,
@@ -42,6 +44,7 @@ impl Sfx {
         Sfx::Resume,
         Sfx::Start,
         Sfx::Theme,
+        Sfx::Gild,
     ];
 
     /// The chime for clearing `lines` lines at once.
@@ -278,6 +281,15 @@ pub fn render(sfx: Sfx) -> Vec<f32> {
         }
         // A new panel: three chimes.
         Sfx::Start => chimes(0, 3, 0.12, 0.2),
+        // Gold: quick high bells tumbling up and back, an octave over the clear chimes.
+        Sfx::Gild => [10, 12, 14, 12, 15]
+            .iter()
+            .enumerate()
+            .map(|(i, &step)| {
+                let f = note(pentatonic(step));
+                Tone::new(0.04 + i as f32 * 0.045, 0.5, f, f, Bell, 0.11)
+            })
+            .collect(),
         // A new room in the studio: a slow run of bells over two octaves, wider and
         // more unhurried than any clear's, on a soft swelling chord and a low pot note.
         Sfx::Theme => {

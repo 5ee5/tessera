@@ -1,7 +1,8 @@
 //! A development aid: `TESSERA_SCREENSHOT=shot.png` saves the window as a PNG after a moment
 //! and quits, so the look can be checked without a person at the screen.
 //! `TESSERA_SCREENSHOT=shot.png:12` first places 12 pieces, each at the spot that clears the
-//! most, `TESSERA_PAUSED=1` pauses, and `shot.png:12:5` takes the shot 5 frames after the last one (40 by default), `TESSERA_SEED` fixes the seed, and `TESSERA_WINDOW=540x1100` sets the window size.
+//! most, `TESSERA_PAUSED=1` pauses, and `shot.png:12:5` takes the shot 5 frames after the last one (40 by default), `TESSERA_SEED` fixes the seed, `TESSERA_WINDOW=540x1100` sets the window size, and
+//! `TESSERA_MENU` opens a menu screen (see [`Shot::menu`]).
 
 use macroquad::prelude::get_screen_data;
 
@@ -39,6 +40,11 @@ impl Shot {
         let v = std::env::var("TESSERA_WINDOW").ok()?;
         let (w, h) = v.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
+    }
+
+    /// `TESSERA_MENU=gallery`, `themes`, `stats` or `watch` opens that screen at start.
+    pub fn menu() -> Option<String> {
+        std::env::var("TESSERA_MENU").ok()
     }
 
     pub fn seed() -> Option<u64> {

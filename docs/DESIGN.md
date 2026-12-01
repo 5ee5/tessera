@@ -38,22 +38,31 @@ and chalk on the bed are both over 7:1. A unit test in `src/theme.rs` checks all
 every theme.
 The border round the bed alternates two quiet earth tones, umber `#A98F76` and lichen `#8E938A`.
 
-These are the **Studio** theme, where every game starts. As the score passes a milestone the
-studio washes into the next theme over about a second, and the theme's name rises over the bed:
+These are the **Studio** theme, where games start until another is unlocked and chosen. As the
+score passes a milestone the studio washes into the next theme over about a second, and the
+theme's name rises over the bed. A theme reached in a finished game is unlocked:
 
 | Theme | From | Character |
 | --- | --- | --- |
 | Studio | 0 | Lime plaster, grey grout, muted earth glazes |
 | Garden | 5,000 | Sandstone, olive grout, clay pot and leaf glazes |
+| Terrazzo | 10,000 | Cream wall, warm charcoal grout, pastel chip glazes |
 | Azulejo | 15,000 | White wall, cobalt grout and frame, bright sea glazes |
+| Seaglass | 25,000 | Pale sea wall, deep teal grout, frosted glass glazes |
 | Byzantine | 35,000 | Gilded wall, oxblood grout, gold and lapis frame, jewel glazes |
 | Night Kiln | 75,000 | Dark wall and bed, light ink, ember glazes |
+| Aurora | 150,000 | Night-blue wall and bed, light ink, glowing glazes |
 
 Every theme keeps each glaze in its family's place (the first is always the reddest, the fourth
 always the ochre the primary button uses), so the pieces stay recognisable. Text on a glazed tile,
 the primary button's label and the title's letters, has its own colour, dark in every theme;
 Night Kiln's ink is light, for its dark wall. Shadows are the same in all of them. With reduced
 motion the change is instant.
+
+**Gilded tiles** are the same gold in every theme, `#F2C446`, brighter and warmer than any
+glaze, with a four-pointed white glint, so they read as treasure rather than as another
+family. The gallery hangs each finished panel in the theme it ended in, so it fills with
+the studio's whole range.
 
 **Type:** Alegreya Sans, a humanist sans with calligraphic roots. It has the slightly
 hand-cut feel of lettering set into a mosaic. Its old-style figures sit well beside the tiles.

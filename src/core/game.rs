@@ -1,5 +1,10 @@
 //! The rules: a tray of three pieces, placing them on the board, clearing, scoring, dealing
 //! again when the tray is empty, and ending when nothing left in the tray fits.
+//!
+//! Now and then a dealt piece has one gilded tile (see `score.rs`). Which ones is drawn
+//! from a second generator, seeded from the game's seed, so the pieces dealt are the same
+//! with or without gilding. Every placement is recorded, so a game replays from its seed
+//! and its moves.
 
 use super::board::{Board, Lines, SIZE};
 use super::deal::{self, Method};
@@ -49,6 +54,8 @@ pub enum Event {
         bonus: u32,
         /// Whether the clear left the bed empty.
         clean: bool,
+        /// The gilded cells it lifted.
+        gilt: u64,
         /// The glaze of every cell by index `y * 8 + x`; the cleared ones are what was cleared.
         glazes: [u8; SIZE * SIZE],
     },
@@ -68,13 +75,32 @@ pub struct Stats {
     /// The most lines cleared by one placement.
     pub biggest_clear: u32,
     pub best_streak: u32,
+    /// Gilded tiles lifted.
+    pub gilded: u32,
+    /// Clears that left the bed empty.
+    pub clean_beds: u32,
     /// Seconds played, not counting pauses.
     pub time: f32,
 }
 
+/// One placement, as recorded for a replay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Move {
+    pub slot: u8,
+    pub x: u8,
+    pub y: u8,
+}
+
+/// The chance a dealt piece has a gilded tile: 1 in this many.
+const GILD_ODDS: u64 = 8;
+/// Mixed into the seed for the gilding generator, so it runs apart from the dealer's.
+const GILD_SALT: u64 = 0x6117_ED7E_55E2_A7A5;
+
 pub struct Game {
     pub board: Board,
     pub tray: [Option<ShapeId>; TRAY],
+    /// Which cell of each tray piece is gilded, if one is: an index in `Shape::offsets` order.
+    pub gilt: [Option<u8>; TRAY],
     pub score: u32,
     /// The best score, including this game's.
     pub best: u32,
@@ -83,9 +109,11 @@ pub struct Game {
     pub phase: Phase,
     pub stats: Stats,
     /// The seed this game started from: with the same placements it replays exactly.
-    #[allow(dead_code)] // Shown on the results card from Stage 12.
     pub seed: u64,
+    /// Every placement so far, in order.
+    pub moves: Vec<Move>,
     rng: Rng,
+    gild_rng: Rng,
     /// The best score before this game, to tell when it's beaten.
     best_before: u32,
     events: Vec<Event>,
@@ -96,13 +124,16 @@ impl Game {
         let mut g = Self {
             board: Board::new(),
             tray: [None; TRAY],
+            gilt: [None; TRAY],
             score: 0,
             best,
             combo: Combo::default(),
             phase: Phase::Playing,
             stats: Stats::default(),
             seed,
+            moves: Vec::new(),
             rng: Rng::new(seed),
+            gild_rng: Rng::new(seed ^ GILD_SALT),
             best_before: best,
             events: Vec::new(),
         };
@@ -181,11 +212,18 @@ impl Game {
             _ => return false,
         };
         let s = &SHAPES[shape as usize];
-        let Some(lines) = self.board.place(s, x, y) else {
+        let Some((lines, gilt)) = self.board.place_gilt(s, x, y, self.gilt[slot]) else {
             self.events.push(Event::Rejected { slot });
             return false;
         };
         self.tray[slot] = None;
+        self.gilt[slot] = None;
+        // It fitted, so (x, y) is on the board.
+        self.moves.push(Move {
+            slot: slot as u8,
+            x: x as u8,
+            y: y as u8,
+        });
         self.events.push(Event::Placed { slot, shape, x, y });
 
         let n = lines.count();
@@ -194,6 +232,7 @@ impl Game {
             rows: lines.rows.count_ones(),
             cols: lines.cols.count_ones(),
             clean: n > 0 && clean,
+            gilded: gilt.count_ones(),
         };
         let before = self.combo.streak;
         let award = score::award(s.cells(), clear, self.combo);
@@ -205,12 +244,15 @@ impl Game {
         self.stats.lines += n;
         self.stats.biggest_clear = self.stats.biggest_clear.max(n);
         self.stats.best_streak = self.stats.best_streak.max(streak);
+        self.stats.gilded += clear.gilded;
+        self.stats.clean_beds += u32::from(clear.clean);
         if n > 0 {
             self.events.push(Event::Cleared {
                 lines,
                 streak,
                 bonus,
                 clean: clear.clean,
+                gilt,
                 glazes: self.board.last_glazes(),
             });
         } else if before > 0 && streak == 0 {
@@ -236,6 +278,12 @@ impl Game {
     fn deal(&mut self) {
         let d = deal::deal(&mut self.rng, self.board.bits());
         self.tray = d.shapes.map(Some);
+        let gild = &mut self.gild_rng;
+        self.gilt = d.shapes.map(|id| {
+            let lucky = gild.below(GILD_ODDS) == 0;
+            let cell = gild.below(u64::from(SHAPES[id as usize].cells())) as u8;
+            lucky.then_some(cell)
+        });
         self.events.push(Event::Dealt(d.method));
     }
 }
@@ -257,6 +305,64 @@ mod tests {
             }
         }
         false
+    }
+
+    #[test]
+    fn a_game_replays_exactly_from_its_seed_and_moves() {
+        let mut g = Game::new(7, 0);
+        while !g.is_over() && g.moves.len() < 300 {
+            assert!(greedy(&mut g));
+        }
+        let mut r = Game::new(g.seed, 0);
+        for m in &g.moves {
+            assert!(r.try_place(m.slot as usize, m.x as i32, m.y as i32));
+        }
+        assert_eq!(
+            (r.score, r.board.clone(), r.is_over()),
+            (g.score, g.board.clone(), g.is_over())
+        );
+    }
+
+    #[test]
+    fn some_pieces_come_gilded_without_changing_the_deals() {
+        let mut gilded = 0;
+        let mut dealt = 0;
+        for seed in 1..200 {
+            let g = Game::new(seed, 0);
+            for (slot, cell) in g.gilt.iter().enumerate() {
+                dealt += 1;
+                if let Some(k) = cell {
+                    gilded += 1;
+                    assert!((*k as u32) < g.shape(slot).unwrap().cells());
+                }
+            }
+            // The dealer's generator is untouched: the same seed deals the same pieces.
+            let mut rng = Rng::new(seed);
+            let d = deal::deal(&mut rng, 0);
+            assert_eq!(g.tray, d.shapes.map(Some));
+        }
+        // About 1 in 8.
+        assert!(
+            (dealt / 12..dealt / 5).contains(&gilded),
+            "{gilded} of {dealt}"
+        );
+    }
+
+    #[test]
+    fn a_gilded_tile_doubles_its_clear() {
+        let mut g = Game::new(1, 0);
+        let mono = SHAPES.iter().position(|s| s.name == "mono").unwrap() as ShapeId;
+        g.board = Board::from_bits(1 << 32 | 0x7F);
+        g.tray = [Some(mono), Some(mono), Some(mono)];
+        g.gilt = [Some(0), None, None];
+        g.take_events();
+        assert!(g.try_place(0, 7, 0));
+        assert_eq!(g.score, 10 + 100 * 2);
+        assert_eq!((g.stats.gilded, g.board.gilt()), (1, 0));
+        assert!(g
+            .take_events()
+            .iter()
+            .any(|e| matches!(e, Event::Cleared { gilt, bonus: 200, .. } if *gilt == 1 << 7)));
     }
 
     #[test]
@@ -327,6 +433,7 @@ mod tests {
         let i3 = SHAPES.iter().position(|s| s.name == "I3 h").unwrap() as ShapeId;
         g.board = Board::from_bits(1 << 32 | 0x7F7F);
         g.tray = [Some(mono), Some(mono), Some(i3)];
+        g.gilt = [None; TRAY];
         g.take_events();
 
         assert!(g.try_place(0, 7, 0));
@@ -355,6 +462,7 @@ mod tests {
             (2, 1, 420 + 30)
         );
         g.tray = [Some(mono), Some(mono), Some(mono)];
+        g.gilt = [None; TRAY];
         assert!(g.try_place(0, 0, 7));
         assert_eq!((g.combo.streak, g.combo.grace_left()), (2, 0));
         assert!(!g
@@ -374,6 +482,7 @@ mod tests {
         let mono = SHAPES.iter().position(|s| s.name == "mono").unwrap() as ShapeId;
         g.board = Board::from_bits(0x7F);
         g.tray = [Some(mono), Some(mono), Some(mono)];
+        g.gilt = [None; TRAY];
         g.take_events();
         assert!(g.try_place(0, 7, 0));
         assert_eq!(g.score, 10 + 100 + 3000);
@@ -395,6 +504,7 @@ mod tests {
         // A checkerboard: monos fit, nothing bigger does, and no mono completes a line.
         g.board = Board::from_bits(0xAA55_AA55_AA55_AA55);
         g.tray = [Some(mono), Some(big), None];
+        g.gilt = [None; TRAY];
         assert!(g.try_place(0, 1, 0));
         assert!(g.is_over());
         assert_eq!(g.take_events().last(), Some(&Event::GameOver));

@@ -7,10 +7,14 @@ use crate::core::shape::GLAZES as GLAZE_COUNT;
 use crate::core::{score, Game, Lines, Phase, Shape, SIZE, TRAY};
 use crate::fx::{ease_out, Fx};
 use crate::input::{snap, Held};
-use crate::layout::{Button, Layout};
-use crate::theme::{self, Palette};
+use crate::layout::{Button, Layout, MenuItem};
+use crate::progress::{format_date, Mosaic, Studio};
+use crate::theme::{self, Palette, THEMES};
 
 // ---------- tokens ----------
+
+/// A gilded tile's face, the same in every theme: brighter and warmer than any glaze.
+const GOLD: Color = color_u8!(0xF2, 0xC4, 0x46, 0xFF);
 
 /// Shadows under lifted tiles, the same in every theme.
 const SHADOW: Color = color_u8!(0x2B, 0x2E, 0x31, 0xFF);
@@ -169,6 +173,10 @@ impl Renderer {
     pub fn draw(&self, game: &Game, fx: &Fx, l: &Layout, held: Option<&Held>, view: &View) {
         clear_background(pal().plaster);
         self.draw_frame(l);
+        if let Some(m) = view.menu {
+            self.draw_menu(m, l, view);
+            return;
+        }
         if let Some(t) = view.title {
             self.draw_title(game, l, t, view);
             return;
@@ -189,12 +197,12 @@ impl Renderer {
         self.draw_tray(game, fx, l, held.map(|h| h.slot));
         self.draw_popups(fx, l);
         self.draw_hud(game, fx, l, view);
-        if !game.is_over() {
+        if !game.is_over() && !view.watching {
             self.draw_pause_button(l.pause, game.is_paused());
         }
         if let Some(h) = held {
             if let Some(s) = game.shape(h.slot) {
-                self.draw_carried(s, h.origin(), l.cell);
+                self.draw_carried(s, game.gilt[h.slot], h.origin(), l.cell);
             }
         }
         match game.phase {
@@ -252,20 +260,20 @@ impl Renderer {
                 let on = lit >> (y * SIZE + x) & 1 == 1;
                 match game.board.glaze(x, y) {
                     Some(g) => {
+                        let gold = game.board.gilded(x, y);
                         let c = match (on, tint) {
+                            _ if gold => GOLD,
                             (true, Some(t)) => mix(t, pal().chalk, 0.2),
                             (true, None) => mix(glaze(g), pal().chalk, 0.35),
                             _ => glaze(g),
                         };
                         let k = fx.settle_scale(x, y);
                         let grow = l.cell * (k - 1.0) / 2.0;
-                        tessera(
-                            p - Vec2::splat(grow),
-                            l.cell * k,
-                            c,
-                            (x as i32, y as i32),
-                            1.0,
-                        );
+                        let at = p - Vec2::splat(grow);
+                        tessera(at, l.cell * k, c, (x as i32, y as i32), 1.0);
+                        if gold {
+                            sparkle(at, l.cell * k, 1.0);
+                        }
                     }
                     None => self.socket(p, l.cell, on),
                 }
@@ -357,26 +365,28 @@ impl Renderer {
                 cell = l.cell + (l.tray_cell - l.cell) * t;
             }
             let fits = game.playable(slot);
-            for (dx, dy) in s.offsets() {
+            let opacity = if fits { 1.0 } else { 0.55 };
+            for (i, (dx, dy)) in s.offsets().enumerate() {
                 let p = o + vec2(dx as f32, dy as f32) * cell;
-                let c = if fits {
-                    glaze(s.glaze)
-                } else {
-                    faded(glaze(s.glaze))
-                };
+                let gold = game.gilt[slot] == Some(i as u8);
+                let base = if gold { GOLD } else { glaze(s.glaze) };
+                let c = if fits { base } else { faded(base) };
                 tessera(
                     p,
                     cell,
                     c,
                     (dx as i32 + 40, dy as i32 + slot as i32 * 7),
-                    if fits { 1.0 } else { 0.55 },
+                    opacity,
                 );
+                if gold {
+                    sparkle(p, cell, opacity);
+                }
             }
         }
     }
 
     /// The piece in hand, at board size, with a soft shadow under it as if lifted.
-    fn draw_carried(&self, s: &Shape, origin: Vec2, cell: f32) {
+    fn draw_carried(&self, s: &Shape, gilt: Option<u8>, origin: Vec2, cell: f32) {
         let off = cell * 0.08;
         for (dx, dy) in s.offsets() {
             let p = origin + vec2(dx as f32, dy as f32) * cell + vec2(off, off * 1.5);
@@ -388,15 +398,14 @@ impl Renderer {
                 alpha(SHADOW, 0.18),
             );
         }
-        for (dx, dy) in s.offsets() {
+        for (i, (dx, dy)) in s.offsets().enumerate() {
             let p = origin + vec2(dx as f32, dy as f32) * cell;
-            tessera(
-                p,
-                cell,
-                glaze(s.glaze),
-                (dx as i32 + 40, dy as i32 + 40),
-                1.0,
-            );
+            let gold = gilt == Some(i as u8);
+            let c = if gold { GOLD } else { glaze(s.glaze) };
+            tessera(p, cell, c, (dx as i32 + 40, dy as i32 + 40), 1.0);
+            if gold {
+                sparkle(p, cell, 1.0);
+            }
         }
     }
 
@@ -412,7 +421,11 @@ impl Renderer {
             } else {
                 0.45 * (1.0 - k * 3.0).max(0.0)
             };
-            let c = mix(glaze(t.glaze), pal().chalk, flash);
+            let c = mix(
+                if t.gold { GOLD } else { glaze(t.glaze) },
+                pal().chalk,
+                flash,
+            );
             let size = l.cell * grow;
             let at = p - vec2((size - l.cell) / 2.0, rise + (size - l.cell) / 2.0);
             tessera(at, size, c, (t.x as i32, t.y as i32), 1.0 - k * k);
@@ -463,7 +476,11 @@ impl Renderer {
         let ty = Type::of(l);
         let h = l.hud;
         let score = group_digits(fx.score());
-        let best = format!("Best {}", group_digits(game.best));
+        let best = if view.watching {
+            "Replay: tap to stop".to_owned()
+        } else {
+            format!("Best {}", group_digits(game.best))
+        };
         if l.tall {
             // A bar over the board: score on the left, best under it, combo beside.
             let y = h.y + h.h * 0.5;
@@ -663,45 +680,14 @@ impl Renderer {
         }
     }
 
-    /// The results card: what this panel came to, row by row with dotted leaders, laid over
-    /// the bed after a moment.
-    fn draw_results(&self, game: &Game, l: &Layout, t: f32, view: &View) {
+    /// Rows of `label ...... value` on the bed, the first larger, from baseline `y` down to
+    /// above `bottom`, at opacity `k`.
+    fn leader_rows(&self, rows: &[(&str, String)], l: &Layout, mut y: f32, bottom: f32, k: f32) {
         let ty = Type::of(l);
-        let k = if view.reduced {
-            1.0
-        } else {
-            ease_out((t - RESULTS_DELAY) / 0.4)
-        };
-        if t < RESULTS_DELAY && !view.reduced {
-            return;
-        }
-        self.cover_bed(l, k);
         let b = l.board;
-        let rise = (1.0 - k) * l.cell * 0.6;
-        let cx = b.center().x;
-        let mut y = b.y + l.cell * 1.05 + rise;
-        let new_best = game.score > 0 && game.score >= game.best && view.best_before < game.score;
-        let heading = if new_best {
-            "A new best"
-        } else {
-            "No room left"
-        };
-        self.text_centered(heading, cx, y, ty.t36, Weight::Bold, alpha(pal().chalk, k));
-        let s = &game.stats;
-        let rows = [
-            ("Score", group_digits(game.score)),
-            ("Best", group_digits(game.best)),
-            ("Lines set", s.lines.to_string()),
-            ("Pieces laid", s.pieces.to_string()),
-            ("Biggest clear", s.biggest_clear.to_string()),
-            ("Longest combo", s.best_streak.to_string()),
-            ("Time", format_time(s.time)),
-        ];
         let x0 = b.x + b.w * 0.14;
         let x1 = b.right() - b.w * 0.14;
-        y += l.cell * 0.95;
-        let step = (l.results_button(view.button_h).y - l.cell * 0.4 - y) / rows.len() as f32;
-        let step = step.min(ty.t18 * 1.9);
+        let step = ((bottom - l.cell * 0.4 - y) / rows.len() as f32).min(ty.t18 * 1.9);
         for (i, (label, value)) in rows.iter().enumerate() {
             let size = if i == 0 { ty.t24 } else { ty.t18 };
             let w = if i == 0 {
@@ -726,11 +712,258 @@ impl Renderer {
             }
             y += step;
         }
+    }
+
+    /// A menu screen over the bed: its heading, its contents and a Back button.
+    fn draw_menu(&self, m: Menu, l: &Layout, view: &View) {
+        let ty = Type::of(l);
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                self.socket(l.cell_pos(x as f32, y as f32), l.cell, false);
+            }
+        }
+        self.cover_bed(l, 1.0);
+        let heading = match m {
+            Menu::Gallery => "Gallery",
+            Menu::Themes => "Themes",
+            Menu::Stats => "Stats",
+        };
+        let cx = l.board.center().x;
+        let y = l.board.y + l.cell * 0.95;
+        self.text_centered(heading, cx, y, ty.t36, Weight::Bold, pal().chalk);
+        match m {
+            Menu::Gallery => self.draw_gallery(l, view),
+            Menu::Themes => self.draw_themes(l, view),
+            Menu::Stats => self.draw_stats(l, view),
+        }
+        let back = if view.touch { "Back" } else { "Back (Esc)" };
+        self.button(l.menu_back(view.button_h), back, false, 1.0, l);
+        // The plaster stays quiet: the name in the score area on a wide screen.
+        if !l.tall {
+            let h = l.hud;
+            self.text_fitted(
+                "Tessera",
+                h.x,
+                h.y + ty.t36,
+                ty.t36,
+                h.w,
+                Weight::Bold,
+                pal().ink,
+            );
+        }
+    }
+
+    /// The best finished panels, each in the theme it ended in, with its score and date.
+    fn draw_gallery(&self, l: &Layout, view: &View) {
+        let ty = Type::of(l);
+        let frames = l.gallery_frames(view.button_h);
+        let mosaics = &view.studio.gallery.0;
+        if mosaics.is_empty() {
+            let r = Rect::new(
+                l.board.x,
+                frames[0].y,
+                l.board.w,
+                frames[frames.len() - 1].bottom() - frames[0].y,
+            );
+            let c = r.center();
+            for (i, line) in [
+                "Finish a panel and it hangs here,",
+                "in the colours it ended in.",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let y = c.y + (i as f32 - 0.5) * ty.t18 * 1.5;
+                self.text_centered(
+                    line,
+                    c.x,
+                    y,
+                    ty.t18,
+                    Weight::Regular,
+                    alpha(pal().chalk, 0.75),
+                );
+            }
+            return;
+        }
+        let label = ty.t12 * 2.9;
+        for (f, m) in frames.iter().zip(mosaics) {
+            let side = f.w.min(f.h - label);
+            let r = Rect::new(f.center().x - side / 2.0, f.y, side, side);
+            mosaic(m, r);
+            let cx = f.center().x;
+            let y = r.bottom() + ty.t12 * 1.35;
+            let score = group_digits(m.score);
+            self.text_centered(&score, cx, y, ty.t12 * 1.2, Weight::Bold, pal().chalk);
+            let date = format_date(m.when);
+            let dy = y + ty.t12 * 1.2;
+            self.text_centered(
+                &date,
+                cx,
+                dy,
+                ty.t12,
+                Weight::Regular,
+                alpha(pal().chalk, 0.7),
+            );
+        }
+        for f in frames.iter().skip(mosaics.len()) {
+            let side = f.w.min(f.h - label);
+            let r = Rect::new(f.center().x - side / 2.0, f.y, side, side);
+            let lw = (l.cell * 0.02).max(1.0);
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, lw, alpha(pal().chalk, 0.15));
+        }
+    }
+
+    /// The themes as swatches: each in its own colours, the locked ones dimmed with the
+    /// score that opens them, the one games start in outlined.
+    fn draw_themes(&self, l: &Layout, view: &View) {
+        let ty = Type::of(l);
+        let progress = &view.studio.progress;
+        for (i, r) in l.theme_swatches(view.button_h).into_iter().enumerate() {
+            let t = &THEMES[i];
+            let p = &t.palette;
+            draw_rectangle(r.x, r.y, r.w, r.h, p.plaster);
+            // A strip of its bed, framed, with three of its tiles on it.
+            let pad = r.h * 0.1;
+            let bed = Rect::new(r.x + pad, r.y + pad, r.w - 2.0 * pad, r.h * 0.5);
+            draw_rectangle(bed.x, bed.y, bed.w, bed.h, p.border[0]);
+            let f = bed.h * 0.08;
+            draw_rectangle(
+                bed.x + f,
+                bed.y + f,
+                bed.w - 2.0 * f,
+                bed.h - 2.0 * f,
+                p.bed,
+            );
+            let cell = (bed.h - 2.0 * f) * 0.8;
+            let y = bed.center().y - cell / 2.0;
+            for (k, g) in [0usize, 3, 2, 4, 5].iter().enumerate() {
+                let x = bed.center().x + (k as f32 - 2.5) * cell * 1.05;
+                if x >= bed.x + f && x + cell <= bed.right() - f {
+                    tessera(vec2(x, y), cell, p.glazes[*g], (k as i32, i as i32), 1.0);
+                }
+            }
+            let name_y = bed.bottom() + (r.bottom() - bed.bottom()) * 0.62;
+            let size = ty.t18;
+            if !progress.unlocked(i) {
+                // Dimmed under the bed's grout: its name, and the score that opens it.
+                draw_rectangle(r.x, r.y, r.w, r.h, alpha(pal().bed, 0.82));
+                let c = r.center();
+                let chalk = pal().chalk;
+                let name_y = c.y - size * 0.15;
+                self.text_centered(t.name, c.x, name_y, size, Weight::Bold, alpha(chalk, 0.8));
+                let note = format!("from {}", group_digits(t.from));
+                let note_y = c.y + size * 1.05;
+                let note_size = ty.t12 * 1.2;
+                self.text_centered(
+                    &note,
+                    c.x,
+                    note_y,
+                    note_size,
+                    Weight::Regular,
+                    alpha(chalk, 0.65),
+                );
+                continue;
+            }
+            self.text_centered(t.name, r.center().x, name_y, size, Weight::Bold, p.ink);
+            if progress.home == i {
+                let w = (l.cell * 0.06).max(2.0);
+                draw_rectangle_lines(
+                    r.x - w,
+                    r.y - w,
+                    r.w + 2.0 * w,
+                    r.h + 2.0 * w,
+                    w * 2.0,
+                    pal().chalk,
+                );
+            }
+        }
+        let hint = if progress.reached + 1 < THEMES.len() {
+            "Reach a theme in a game to unlock it. Tap one to start there."
+        } else {
+            "Every theme is open. Tap one to start there."
+        };
+        let y = l.menu_back(view.button_h).y - l.cell * 0.12;
+        let w = self
+            .measure(hint, ty.t12, Weight::Regular)
+            .width
+            .min(l.board.w * 0.92);
+        self.text_fitted(
+            hint,
+            l.board.center().x - w / 2.0,
+            y,
+            ty.t12,
+            l.board.w * 0.92,
+            Weight::Regular,
+            alpha(pal().chalk, 0.7),
+        );
+    }
+
+    /// Totals and records across every finished panel.
+    fn draw_stats(&self, l: &Layout, view: &View) {
+        let p = &view.studio.progress;
+        let rows = [
+            ("Best score", group_digits(p.best_score)),
+            ("Panels finished", group_digits(p.games)),
+            ("Average score", group_digits(p.average())),
+            ("Lines set", p.lines.to_string()),
+            ("Pieces laid", p.pieces.to_string()),
+            ("Longest combo", p.best_streak.to_string()),
+            ("Biggest clear", p.biggest_clear.to_string()),
+            ("Gilded tiles", p.gilded.to_string()),
+            ("Clean beds", p.clean_beds.to_string()),
+            (
+                "Themes unlocked",
+                format!("{} of {}", p.reached + 1, THEMES.len()),
+            ),
+            ("Time played", format_duration(p.time)),
+        ];
+        let y = l.board.y + l.cell * 1.85;
+        self.leader_rows(&rows, l, y, l.menu_back(view.button_h).y, 1.0);
+    }
+
+    /// The results card: what this panel came to, row by row with dotted leaders, laid over
+    /// the bed after a moment.
+    fn draw_results(&self, game: &Game, l: &Layout, t: f32, view: &View) {
+        let ty = Type::of(l);
+        let k = if view.reduced {
+            1.0
+        } else {
+            ease_out((t - RESULTS_DELAY) / 0.4)
+        };
+        if t < RESULTS_DELAY && !view.reduced {
+            return;
+        }
+        self.cover_bed(l, k);
+        let b = l.board;
+        let rise = (1.0 - k) * l.cell * 0.6;
+        let cx = b.center().x;
+        let mut y = b.y + l.cell * 1.05 + rise;
+        let new_best = game.score > 0 && game.score >= game.best && view.best_before < game.score;
+        let heading = if view.watching {
+            "Your best game"
+        } else if new_best {
+            "A new best"
+        } else {
+            "No room left"
+        };
+        self.text_centered(heading, cx, y, ty.t36, Weight::Bold, alpha(pal().chalk, k));
+        let s = &game.stats;
+        let rows = [
+            ("Score", group_digits(game.score)),
+            ("Best", group_digits(game.best)),
+            ("Lines set", s.lines.to_string()),
+            ("Pieces laid", s.pieces.to_string()),
+            ("Biggest clear", s.biggest_clear.to_string()),
+            ("Longest combo", s.best_streak.to_string()),
+            ("Time", format_time(s.time)),
+        ];
+        y += l.cell * 0.95;
+        self.leader_rows(&rows, l, y, l.results_button(view.button_h).y, k);
         if t >= RESULTS_DELAY + 0.2 || view.reduced {
-            let label = if view.touch {
-                "New panel"
-            } else {
-                "New panel (R)"
+            let label = match (view.watching, view.touch) {
+                (true, _) => "Back",
+                (false, true) => "New panel",
+                (false, false) => "New panel (R)",
             };
             self.button(l.results_button(view.button_h), label, true, k, l);
         }
@@ -779,19 +1012,16 @@ impl Renderer {
         };
         if shown {
             let cx = l.board.center().x;
-            let prompt = if view.touch {
-                "Tap to begin"
-            } else {
-                "Click or press Enter to begin"
-            };
-            self.text_centered(
-                prompt,
-                cx,
-                l.cell_pos(0.0, 5.2).y,
-                ty.t24,
-                Weight::Bold,
-                alpha(pal().chalk, a),
-            );
+            if game.best > 0 {
+                self.text_centered(
+                    &format!("Best {}", group_digits(game.best)),
+                    cx,
+                    l.cell_pos(0.0, 0.85).y,
+                    ty.t18,
+                    Weight::Regular,
+                    alpha(pal().chalk, 0.8 * a),
+                );
+            }
             let help = "Drag pieces onto the bed. Fill a row or a column to set it.";
             let w = self
                 .measure(help, ty.t12 * 1.2, Weight::Regular)
@@ -800,21 +1030,22 @@ impl Renderer {
             self.text_fitted(
                 help,
                 cx - w / 2.0,
-                l.cell_pos(0.0, 6.1).y,
+                l.cell_pos(0.0, 1.75).y,
                 ty.t12 * 1.2,
                 l.board.w * 0.9,
                 Weight::Regular,
                 alpha(pal().chalk, 0.7 * a),
             );
-            if game.best > 0 {
-                self.text_centered(
-                    &format!("Best {}", group_digits(game.best)),
-                    cx,
-                    l.cell_pos(0.0, 7.2).y,
-                    ty.t18,
-                    Weight::Regular,
-                    alpha(pal().chalk, 0.8 * a),
-                );
+            for (item, r) in l.title_buttons(view.button_h) {
+                let (label, primary, on) = match item {
+                    MenuItem::Play if view.touch => ("Play", true, true),
+                    MenuItem::Play => ("Play (Enter)", true, true),
+                    MenuItem::Gallery => ("Gallery", false, true),
+                    MenuItem::Themes => ("Themes", false, true),
+                    MenuItem::Stats => ("Stats", false, true),
+                    MenuItem::Watch => ("Watch best", false, view.studio.replay.is_some()),
+                };
+                self.button(r, label, primary, if on { a } else { a * 0.35 }, l);
             }
         }
         // The plaster around stays quiet: just the name in the score area on a wide screen.
@@ -859,8 +1090,32 @@ fn format_time(seconds: f32) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// A long stretch of time: `3 h 05 min`, or `12 min` under an hour.
+fn format_duration(seconds: f64) -> String {
+    let m = (seconds.max(0.0) / 60.0) as u64;
+    if m < 60 {
+        format!("{m} min")
+    } else {
+        format!("{} h {:02} min", m / 60, m % 60)
+    }
+}
+
+/// The title screen's other screens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    Gallery,
+    Themes,
+    Stats,
+}
+
 /// What the screens need to know besides the game.
-pub struct View {
+pub struct View<'a> {
+    /// The menu screen showing over the title, if any.
+    pub menu: Option<Menu>,
+    /// Watching the best game's replay.
+    pub watching: bool,
+    /// The stats, gallery, themes and replay kept across games.
+    pub studio: &'a Studio,
     /// Seconds into the title screen, while it shows.
     pub title: Option<f32>,
     pub muted: bool,
@@ -924,6 +1179,39 @@ pub fn tessera(p: Vec2, cell: f32, color: Color, seed: (i32, i32), opacity: f32)
         s0 + vec2(0.0, cell * 0.32),
         sheen,
     );
+}
+
+/// The glint on a gilded tile: a four-pointed chalk-white star at its centre.
+fn sparkle(p: Vec2, cell: f32, opacity: f32) {
+    let c = p + Vec2::splat(cell / 2.0);
+    let (long, short) = (cell * 0.26, cell * 0.06);
+    let white = Color::new(1.0, 0.98, 0.9, 0.9 * opacity);
+    for d in [vec2(1.0, 0.0), vec2(0.0, 1.0)] {
+        let n = vec2(-d.y, d.x);
+        draw_triangle(c - d * long, c + n * short, c + d * long, white);
+        draw_triangle(c - d * long, c - n * short, c + d * long, white);
+    }
+}
+
+/// A finished panel in `r`: its bed and frame in the theme it ended in, and its tiles.
+fn mosaic(m: &Mosaic, r: Rect) {
+    let p = &THEMES[m.theme].palette;
+    draw_rectangle(r.x, r.y, r.w, r.h, p.border[0]);
+    let f = r.w * 0.05;
+    draw_rectangle(r.x + f, r.y + f, r.w - 2.0 * f, r.h - 2.0 * f, p.bed);
+    let cell = (r.w - 2.0 * f) / SIZE as f32;
+    for (i, c) in m.cells.iter().enumerate() {
+        let Some(g) = c else { continue };
+        let (x, y) = ((i % SIZE) as f32, (i / SIZE) as f32);
+        let at = vec2(r.x + f + x * cell, r.y + f + y * cell);
+        let gold = m.gilt >> i & 1 == 1;
+        let color = if gold {
+            GOLD
+        } else {
+            p.glazes[*g as usize % GLAZE_COUNT]
+        };
+        tessera(at, cell, color, (x as i32, y as i32 + 17), 1.0);
+    }
 }
 
 /// Guide ticks at the four corners of `r`, `len` long.
